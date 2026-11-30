@@ -118,3 +118,33 @@ input[type=date] { width: auto; margin: 0; padding: 7px 8px; font-size: 12px; co
   .kpi b { font-size: 21px; }
   .datas { margin-left: 0; }
 }
+
+/* abas + custos */
+.abas { display: flex; gap: 4px; padding: 3px; border: 1px solid var(--borda); border-radius: 12px; background: rgba(4,8,18,.6); }
+.abas button { background: transparent; color: var(--suave); padding: 7px 14px; font-weight: 600; letter-spacing: .04em; }
+.abas button.ativo { background: linear-gradient(135deg, rgba(34,227,245,.18), rgba(155,123,255,.18)); color: var(--texto); box-shadow: inset 0 0 0 1px rgba(34,227,245,.35); }
+.kpis-3 { grid-template-columns: repeat(3, 1fr); }
+.linha-titulo { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+.linha-titulo h2 { margin: 0; }
+.acoes { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.acoes input { width: 240px; margin: 0; padding: 8px 10px; }
+.acoes button { padding: 8px 14px; }
+.rolagem.baixa { max-height: 260px; }
+.rolagem.alta { max-height: 640px; }
+.editavel input, .editavel select {
+  margin: 0; padding: 6px 8px; font-size: 12.5px; border-radius: 8px; width: 100%; min-width: 70px;
+  background: rgba(4,8,18,.5); color: var(--texto); border: 1px solid transparent; font-family: inherit;
+}
+.editavel input:hover, .editavel select:hover { border-color: var(--borda); }
+.editavel input:focus, .editavel select:focus { border-color: var(--ciano); outline: none; }
+.editavel input.num { text-align: right; font-family: "JetBrains Mono", monospace; }
+.editavel td { padding: 4px 4px; vertical-align: middle; }
+.editavel tr.sujo td { background: rgba(255,193,85,.06); }
+.editavel tr.novo td { background: rgba(34,227,245,.06); }
+.editavel .sku { font-family: "JetBrains Mono", monospace; font-weight: 500; white-space: nowrap; }
+.mini { padding: 5px 10px !important; font-size: 12px !important; }
+.chk { width: auto !important; min-width: 0 !important; accent-color: var(--ambar); }
+.ok-flash { color: var(--verde) !important; }
+@media (max-width: 1100px) { .kpis-3 { grid-template-columns: 1fr; } .acoes input { width: 100%; } }
+body.leitura .so-admin { display: none !important; }
+.editavel select { min-width: 118px; } .editavel input[data-f="titulo"] { min-width: 200px; } .editavel input[data-f="observacoes"] { min-width: 160px; }

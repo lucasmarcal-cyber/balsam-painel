@@ -29,6 +29,10 @@
 <section id="tela-painel" class="hidden">
   <header class="topo">
     <div class="marca"><span class="marca-ponto"></span>BALSAM</div>
+    <nav class="abas" id="abas">
+      <button data-aba="painel" class="ativo">Painel</button>
+      <button data-aba="custos">Custos</button>
+    </nav>
     <div class="periodos" id="periodos">
       <button data-p="hoje">Hoje</button>
       <button data-p="7">7 dias</button>
@@ -81,6 +85,35 @@
     </div>
 
     <footer class="rodape" id="rodape"></footer>
+  </main>
+
+  <!-- CUSTOS -->
+  <main class="conteudo hidden" id="aba-custos">
+    <div class="kpis kpis-3">
+      <div class="card kpi"><span class="rot">SKUs cadastrados</span><b id="c-cad">—</b><small>&nbsp;</small></div>
+      <div class="card kpi"><span class="rot">SKUs vendidos sem custo</span><b id="c-pend">—</b><small>aparecem em cinza na margem</small></div>
+      <div class="card kpi destaque"><span class="rot">Faturamento com custo</span><b id="c-cob">—</b><small>% das vendas cobertas pelo cadastro</small></div>
+    </div>
+
+    <div class="card" id="box-pendentes">
+      <h2>Vendidos sem custo cadastrado</h2>
+      <p class="nota">Cadastre o custo e as vendas desses SKUs são recalculadas na hora.</p>
+      <div class="rolagem baixa"><table class="tabela" id="t-pend"></table></div>
+    </div>
+
+    <div class="card">
+      <div class="linha-titulo">
+        <h2>Cadastro de custos por SKU</h2>
+        <div class="acoes">
+          <input id="busca-sku" placeholder="Buscar SKU ou título…">
+          <button id="btn-novo" class="so-admin">+ Novo SKU</button>
+          <button id="btn-csv" class="sec">Exportar CSV</button>
+        </div>
+      </div>
+      <p class="nota">Custo NF = valor unitário na nota do fornecedor. O crédito de ICMS (custo × alíq. ICMS NF) é descontado nos impostos. IPI vazio usa a alíquota do NCM. O custo de cada venda fica congelado na data em que ela aconteceu.</p>
+      <div class="rolagem alta"><table class="tabela editavel" id="t-custos"></table></div>
+      <p id="custos-msg" class="nota"></p>
+    </div>
   </main>
 </section>
 
