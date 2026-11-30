@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Balsam · Painel</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="bg-grid"></div>
+<div class="bg-glow"></div>
+
+<!-- LOGIN -->
+<section id="tela-login" class="login hidden">
+  <form id="form-login" class="card login-card">
+    <div class="marca"><span class="marca-ponto"></span>BALSAM</div>
+    <p class="sub">Sistema de gestão</p>
+    <label>E-mail<input id="email" type="email" autocomplete="username" required></label>
+    <label>Senha<input id="senha" type="password" autocomplete="current-password" required></label>
+    <button type="submit" id="btn-entrar">Entrar</button>
+    <p id="login-erro" class="erro"></p>
+  </form>
+</section>
+
+<!-- PAINEL -->
+<section id="tela-painel" class="hidden">
+  <header class="topo">
+    <div class="marca"><span class="marca-ponto"></span>BALSAM</div>
+    <div class="periodos" id="periodos">
+      <button data-p="hoje">Hoje</button>
+      <button data-p="7">7 dias</button>
+      <button data-p="30" class="ativo">30 dias</button>
+      <button data-p="mes">Este mês</button>
+      <button data-p="mes_ant">Mês passado</button>
+      <span class="datas">
+        <input type="date" id="de"> <span>→</span> <input type="date" id="ate">
+      </span>
+    </div>
+    <div class="usuario">
+      <span id="usuario-nome"></span>
+      <button id="btn-sair" class="sec">Sair</button>
+    </div>
+  </header>
+
+  <div id="aviso" class="aviso hidden"></div>
+
+  <main class="conteudo">
+    <div class="kpis">
+      <div class="card kpi destaque"><span class="rot">Faturamento</span><b id="k-fat">—</b><small id="k-fat-var"></small></div>
+      <div class="card kpi"><span class="rot">Pedidos</span><b id="k-ped">—</b><small id="k-ped-var"></small></div>
+      <div class="card kpi"><span class="rot">Ticket médio</span><b id="k-tic">—</b><small>&nbsp;</small></div>
+      <div class="card kpi"><span class="rot">Unidades</span><b id="k-uni">—</b><small>&nbsp;</small></div>
+      <div class="card kpi"><span class="rot">Cancelados</span><b id="k-can">—</b><small id="k-can-taxa"></small></div>
+    </div>
+
+    <div class="grade-2">
+      <div class="card">
+        <h2>Faturamento por dia</h2>
+        <div class="grafico"><canvas id="g-dia"></canvas></div>
+      </div>
+      <div class="card">
+        <h2>Por canal</h2>
+        <div class="grafico peq"><canvas id="g-canal"></canvas></div>
+        <table class="tabela" id="t-canal"></table>
+      </div>
+    </div>
+
+    <div class="grade-2 igual">
+      <div class="card">
+        <h2>Produtos mais vendidos</h2>
+        <div class="rolagem"><table class="tabela" id="t-top"></table></div>
+      </div>
+      <div class="card">
+        <h2>Estoque · cobertura</h2>
+        <p class="nota">Dias de estoque com base na média de vendas dos últimos 30 dias.</p>
+        <div class="rolagem"><table class="tabela" id="t-est"></table></div>
+      </div>
+    </div>
+
+    <footer class="rodape" id="rodape"></footer>
+  </main>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
