@@ -72,6 +72,7 @@ document.querySelectorAll("#periodos button").forEach((b) => b.addEventListener(
 
 /* ---------- dados ---------- */
 async function carregar() {
+  if (window.ABA === "margem") return carregarMargem();
   const { data, error } = await sb.rpc("painel", { p_de: $("de").value, p_ate: $("ate").value });
   if (error) {
     if (/JWT|acesso negado/i.test(error.message)) return mostrarLogin("Sua sessão expirou. Entre novamente.");
@@ -103,7 +104,7 @@ function render(d) {
   const a = d.atualizacao || {};
   window._avisoPainel = a.carga_em_andamento
     ? `⏳ Importando o histórico de pedidos (já chegou até ${a.carga_ate ? new Date(a.carga_ate + "T12:00").toLocaleDateString("pt-BR") : "—"}). Períodos antigos podem aparecer incompletos.` : "";
-  if ($("aba-custos").classList.contains("hidden")) aviso(window._avisoPainel);
+  if (window.ABA === "painel") aviso(window._avisoPainel);
 
   graficoDia(d.por_dia, d.periodo);
   graficoCanal(d.por_canal);
@@ -173,11 +174,14 @@ function tabelaEstoque(linhas) {
 /* ---------- abas ---------- */
 function trocarAba(aba) {
   document.querySelectorAll("#abas button").forEach((b) => b.classList.toggle("ativo", b.dataset.aba === aba));
-  document.querySelector("main.conteudo:not(#aba-custos)").classList.toggle("hidden", aba !== "painel");
+  document.querySelector("main.conteudo:not(#aba-custos):not(#aba-margem)").classList.toggle("hidden", aba !== "painel");
   $("aba-custos").classList.toggle("hidden", aba !== "custos");
-  $("periodos").classList.toggle("hidden", aba !== "painel");
+  $("aba-margem").classList.toggle("hidden", aba !== "margem");
+  $("periodos").classList.toggle("hidden", aba === "custos");
+  window.ABA = aba;
   if (aba === "painel") aviso(window._avisoPainel || ""); else aviso("");
   if (aba === "custos") carregarCustos();
+  if (aba === "margem") carregarMargem();
 }
 document.querySelectorAll("#abas button").forEach((b) => b.addEventListener("click", () => trocarAba(b.dataset.aba)));
 
@@ -295,6 +299,101 @@ $("btn-csv").addEventListener("click", () => {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
   a.download = "custos_balsam.csv"; a.click();
+});
+
+/* ---------- margem por venda ---------- */
+let MARGEM = [];
+const n2 = (v) => (v == null ? null : Number(v));
+const brlOu = (v) => (v == null ? '<span class="pend">—</span>' : brl(v));
+const pctFmt = (v) => (v == null ? "—" : (v * 100).toFixed(1).replace(".", ",") + "%");
+const classePct = (v) => (v == null ? "pct-n" : v < 0 ? "pct-r" : v < 0.10 ? "pct-a" : v >= 0.15 ? "pct-v" : "pct-n");
+
+async function carregarMargem() {
+  $("t-margem").innerHTML = `<tr><td>Carregando…</td></tr>`;
+  let todos = [], de = 0;
+  while (true) {
+    const { data, error } = await sb.from("margem_itens").select("*")
+      .gte("data_pedido", $("de").value).lte("data_pedido", $("ate").value)
+      .order("data_pedido", { ascending: false }).order("id_pedido", { ascending: false }).order("seq")
+      .range(de, de + 999);
+    if (error) return ($("t-margem").innerHTML = `<tr><td>Erro: ${esc(error.message)}</td></tr>`);
+    todos = todos.concat(data); if (data.length < 1000 || todos.length >= 20000) break; de += 1000;
+  }
+  MARGEM = todos;
+  const canais = [...new Set(todos.map((r) => r.canal))].sort(), ufs = [...new Set(todos.map((r) => r.uf))].sort();
+  const keep = (sel, arr, rot) => { const v = $(sel).value; $(sel).innerHTML = `<option value="">${rot}</option>` + arr.map((x) => `<option ${x === v ? "selected" : ""}>${esc(x)}</option>`).join(""); };
+  keep("mf-canal", canais, "Todos os canais"); keep("mf-uf", ufs, "Todas as UFs");
+  renderMargem();
+}
+
+function filtrosMargem() {
+  const q = $("mf-busca").value.trim().toLowerCase(), c = $("mf-canal").value, u = $("mf-uf").value, neg = $("mf-neg").checked;
+  return MARGEM.filter((r) => (!c || r.canal === c) && (!u || r.uf === u) && (!neg || Number(r.margem) < 0) &&
+    (!q || [r.sku, r.descricao, r.numero_ecommerce].some((x) => String(x ?? "").toLowerCase().includes(q))));
+}
+
+function renderMargem() {
+  const L = filtrosMargem();
+  const soma = (k) => L.reduce((s, r) => s + (Number(r[k]) || 0), 0);
+  const fat = soma("faturamento"), mar = soma("margem");
+  const neg = L.filter((r) => Number(r.margem) < 0 && !r.sem_custo);
+  $("m-fat").textContent = brl(fat); $("m-itens").textContent = `${int(L.length)} itens`;
+  $("m-mar").textContent = brl(mar); $("m-pct").textContent = fat ? pctFmt(mar / fat) + " do faturamento (antes de tarifa e frete)" : "";
+  $("m-imp").textContent = brl(soma("impostos_liq")); $("m-difal").textContent = "DIFAL " + brl(soma("difal"));
+  $("m-neg").textContent = int(neg.length); $("m-neg").className = neg.length ? "desce" : "";
+  $("m-preju").textContent = neg.length ? "prejuízo somado " + brl(neg.reduce((s, r) => s + Number(r.margem), 0)) : "nenhuma no período";
+  $("m-sc").textContent = int(L.filter((r) => r.sem_custo).length);
+  const max = 1500, V = L.slice(0, max);
+  $("t-margem").innerHTML = `<tr><th>Data</th><th>Canal</th><th>Logística</th><th>Pedido</th><th>SKU / Produto</th><th>UF</th><th class="num">Qtd</th><th class="num">Faturamento</th><th class="num">Custo</th><th class="num">Impostos</th><th class="num">DIFAL</th><th class="num">Tarifa</th><th class="num">Rebate</th><th class="num">Frete</th><th class="num">Cupom</th><th class="num">Margem R$</th><th class="num">Margem %</th></tr>` +
+    (V.length ? V.map((r, i) => `<tr class="lin ${r.sem_custo ? "semcusto" : ""}" data-i="${i}">
+      <td>${new Date(r.data_pedido + "T12:00").toLocaleDateString("pt-BR")}</td><td>${esc(r.canal)}</td><td>${esc(r.logistica)}</td>
+      <td class="num">${esc(r.numero_ecommerce ?? "")}</td>
+      <td class="prod" title="${esc(r.descricao)}"><b>${esc(r.sku)}</b> · ${esc(String(r.descricao ?? "").slice(0, 38))}</td>
+      <td>${esc(r.uf)}</td><td class="num">${int(r.qtd)}</td><td class="num">${brl(r.faturamento)}</td>
+      <td class="num">${r.sem_custo ? "sem custo" : brl(r.custo)}</td><td class="num">${brl(r.impostos_liq)}</td><td class="num">${brl(r.difal)}</td>
+      <td class="num">${brlOu(r.tarifa)}</td><td class="num">${brlOu(r.rebate)}</td><td class="num">${brlOu(r.frete_vendedor)}</td><td class="num">${brlOu(r.cupom)}</td>
+      <td class="num ${classePct(n2(r.margem_pct))}">${brl(r.margem)}</td><td class="num ${classePct(n2(r.margem_pct))}">${r.sem_custo ? "—" : pctFmt(n2(r.margem_pct))}</td></tr>`).join("")
+      : `<tr><td colspan="17">Nenhuma venda no período/filtro.</td></tr>`);
+  $("m-rodape").textContent = L.length > max ? `Mostrando as ${max} mais recentes de ${int(L.length)}. Use os filtros ou exporte o CSV para ver tudo.` : "";
+  $("t-margem").querySelectorAll("tr.lin").forEach((tr) => tr.addEventListener("click", () => abrirConta(V[tr.dataset.i])));
+}
+
+function abrirConta(r) {
+  const lin = (rot, v, cls = "") => `<tr class="${cls}"><td>${rot}</td><td>${v}</td></tr>`;
+  const neg = (v) => (v == null ? '<span class="pend">pendente (API ML)</span>' : "− " + brl(v));
+  $("modal-corpo").innerHTML = `<h2>Conta da venda</h2>
+    <p class="nota">${esc(r.canal)} · pedido ${esc(r.numero_ecommerce ?? r.id_pedido)} · ${new Date(r.data_pedido + "T12:00").toLocaleDateString("pt-BR")} · ${esc(r.uf)} · ${esc(r.origem)} · regime ${esc(r.regime)}</p>
+    <p><b>${esc(r.sku)}</b> — ${esc(r.descricao)} · ${int(r.qtd)} un.</p>
+    <table class="conta">
+      ${lin("Faturamento", brl(r.faturamento))}
+      ${lin("(−) Custo do produto", r.sem_custo ? '<span class="pct-r">sem custo cadastrado</span>' : "− " + brl(r.custo) + (r.custo_unit ? ` <small class="pend">(${brl(r.custo_unit)}/un)</small>` : ""))}
+      ${lin("(−) Impostos líquidos", "− " + brl(r.impostos_liq))}
+      ${lin(`ICMS da venda (${(Number(r.aliq_icms_dest) * 100).toFixed(1)}% ${esc(r.uf)})`, brl(r.icms_venda), "sub")}
+      ${lin("· ICMS SP", brl(r.icms_sp), "sub")}
+      ${lin("· DIFAL (já dentro do ICMS)", brl(r.difal), "sub")}
+      ${lin("(−) Crédito ICMS da compra", "− " + brl(r.cred_icms), "sub")}
+      ${Number(r.pis) || Number(r.cofins) ? lin("PIS / COFINS", brl(r.pis) + " / " + brl(r.cofins), "sub") : ""}
+      ${Number(r.cbs) || Number(r.ibs) ? lin("CBS / IBS", brl(r.cbs) + " / " + brl(r.ibs), "sub") + lin("(−) Crédito CBS", "− " + brl(r.cred_cbs), "sub") : ""}
+      ${Number(r.ipi_deb) ? lin("IPI débito / (−) crédito", brl(r.ipi_deb) + " / − " + brl(r.ipi_cred), "sub") : ""}
+      ${lin("(−) Tarifa do marketplace", neg(r.tarifa))}
+      ${lin("(+) Rebate", r.rebate == null ? '<span class="pend">pendente (API ML)</span>' : "+ " + brl(r.rebate))}
+      ${lin("(−) Frete do vendedor", neg(r.frete_vendedor))}
+      ${lin("(−) Cupom do vendedor", neg(r.cupom))}
+      ${lin("= Margem de contribuição", `<span class="${classePct(n2(r.margem_pct))}">${brl(r.margem)} · ${pctFmt(n2(r.margem_pct))}</span>`, "tot")}
+    </table>`;
+  $("modal").classList.remove("hidden");
+}
+$("modal-x").addEventListener("click", () => $("modal").classList.add("hidden"));
+$("modal").addEventListener("click", (e) => { if (e.target.id === "modal") $("modal").classList.add("hidden"); });
+["mf-busca", "mf-canal", "mf-uf", "mf-neg"].forEach((id) => $(id).addEventListener(id === "mf-busca" ? "input" : "change", renderMargem));
+$("m-csv").addEventListener("click", () => {
+  const cols = ["data_pedido","canal","logistica","numero_ecommerce","sku","descricao","uf","origem","regime","qtd","faturamento","custo","icms_venda","icms_sp","difal","cred_icms","pis","cofins","cbs","ibs","ipi_deb","ipi_cred","impostos_liq","tarifa","rebate","frete_vendedor","cupom","margem","margem_pct","sem_custo"];
+  const csv = [cols.join(";")].concat(filtrosMargem().map((r) => cols.map((k) => {
+    let x = r[k] ?? ""; if (k !== "numero_ecommerce" && k !== "sku" && x !== "" && !isNaN(x)) x = String(x).replace(".", ",");
+    return `"${String(x).replace(/"/g, '""')}"`; }).join(";"))).join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
+  a.download = `margem_${$("de").value}_${$("ate").value}.csv`; a.click();
 });
 
 sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") mostrarLogin(); });
