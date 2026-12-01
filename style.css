@@ -205,3 +205,9 @@ button.perigo { color: var(--rosa); border-color: rgba(255,92,138,.35); }
 .link-sutil:hover { color: var(--ciano); }
 .nota-login { font-size: 13px; color: var(--suave); margin: -4px 0 0; text-align: center; line-height: 1.45; }
 .erro.ok { color: var(--verde); }
+
+/* repasses amazon */
+#t-ciclos tr.lin { cursor: pointer; }
+#t-ciclos td, #t-conc td { white-space: nowrap; font-size: 12.5px; }
+#t-conc td.obs input { min-width: 220px; }
+#t-conc td.acao { white-space: normal; min-width: 260px; color: var(--ambar); font-size: 12px; }

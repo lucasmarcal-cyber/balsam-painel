@@ -58,6 +58,7 @@
       <button data-aba="painel" class="ativo">Painel</button>
       <button data-aba="margem">Margem por venda</button>
       <button data-aba="dre">DRE</button>
+      <button data-aba="repasses">Repasses Amazon</button>
       <button data-aba="lanc">Lançamentos</button>
       <button data-aba="custos">Custos</button>
     </nav>
@@ -183,6 +184,36 @@
         </div>
         <table class="conta" id="s-res"></table>
       </div>
+    </div>
+  </main>
+
+  <!-- REPASSES AMAZON -->
+  <main class="conteudo hidden" id="aba-repasses">
+    <div class="aviso-fixo hidden" id="rp-aviso"></div>
+    <div class="kpis">
+      <div class="card kpi"><span class="rot">Repassado no período</span><b id="rp-pago">—</b><small id="rp-pago-s"></small></div>
+      <div class="card kpi"><span class="rot">Aguardando depósito</span><b id="rp-aguard">—</b><small id="rp-aguard-s"></small></div>
+      <div class="card kpi"><span class="rot">Em ciclo aberto</span><b id="rp-aberto">—</b><small id="rp-aberto-s"></small></div>
+      <div class="card kpi destaque"><span class="rot">Pedidos conciliados</span><b id="rp-conc">—</b><small id="rp-conc-s"></small></div>
+      <div class="card kpi"><span class="rot">Atrasados</span><b id="rp-atr">—</b><small id="rp-atr-s"></small></div>
+    </div>
+    <div class="card">
+      <h2>Ciclos de repasse</h2>
+      <p class="nota">Cada ciclo junta vendas, reembolsos e taxas até a Amazon fechar e depositar. Clique num ciclo para ver o que entrou nele.</p>
+      <div class="rolagem baixa"><table class="tabela" id="t-ciclos"></table></div>
+    </div>
+    <div class="card">
+      <div class="linha-titulo">
+        <h2>Conciliação por pedido</h2>
+        <div class="acoes">
+          <input id="rp-busca" placeholder="Pedido…">
+          <select id="rp-status"><option value="">Todos os status</option></select>
+          <button id="rp-csv" class="sec">Exportar CSV</button>
+        </div>
+      </div>
+      <p class="nota">Pedidos da Amazon no Tiny (pela data do pedido) × o que a Amazon liquidou e depositou. ATRASADO: mais de 30 dias sem liquidação, ou ciclo fechado há mais de 7 dias sem depósito. A observação é sua: o sistema nunca apaga.</p>
+      <div class="rolagem alta"><table class="tabela editavel" id="t-conc"></table></div>
+      <p class="nota" id="rp-rodape"></p>
     </div>
   </main>
 

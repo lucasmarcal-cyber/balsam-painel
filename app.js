@@ -125,6 +125,7 @@ document.querySelectorAll("#periodos button").forEach((b) => b.addEventListener(
 /* ---------- dados ---------- */
 async function carregar() {
   if (window.ABA === "margem") return carregarMargem();
+  if (window.ABA === "repasses") return carregarRepasses();
   const { data, error } = await sb.rpc("painel", { p_de: $("de").value, p_ate: $("ate").value });
   if (error) {
     if (/JWT|acesso negado/i.test(error.message)) return mostrarLogin("Sua sessão expirou. Entre novamente.");
@@ -226,14 +227,15 @@ function tabelaEstoque(linhas) {
 /* ---------- abas ---------- */
 function trocarAba(aba) {
   document.querySelectorAll("#abas button").forEach((b) => b.classList.toggle("ativo", b.dataset.aba === aba));
-  ["painel", "margem", "dre", "lanc", "custos"].forEach((x) => $("aba-" + x).classList.toggle("hidden", x !== aba));
-  $("periodos").classList.toggle("hidden", !["painel", "margem"].includes(aba));
+  ["painel", "margem", "dre", "repasses", "lanc", "custos"].forEach((x) => $("aba-" + x).classList.toggle("hidden", x !== aba));
+  $("periodos").classList.toggle("hidden", !["painel", "margem", "repasses"].includes(aba));
   window.ABA = aba;
   if (aba === "painel") aviso(window._avisoPainel || ""); else aviso("");
   if (aba === "custos") carregarCustos();
   if (aba === "margem") carregarMargem();
   if (aba === "dre") carregarDre();
   if (aba === "lanc") carregarLanc();
+  if (aba === "repasses") carregarRepasses();
 }
 document.querySelectorAll("#abas button").forEach((b) => b.addEventListener("click", () => trocarAba(b.dataset.aba)));
 
@@ -681,7 +683,7 @@ async function carregarLanc() {
   if ($("dm-filtro").value) qd = qd.gte("data", $("dm-filtro").value + "-01").lte("data", fimMes($("dm-filtro").value));
   const [f, d, ft] = await Promise.all([
     sb.from("despesas_fixas").select("*").order("mes_inicio", { ascending: false }).order("id"),
-    qd, sb.from("fatura_canal").select("*").order("mes", { ascending: false }),
+    qd, sb.from("fatura_canal").select("*").eq("canal", "Mercado Livre").order("mes", { ascending: false }),
   ]);
   const e = f.error || d.error || ft.error;
   if (e) return msgLanc("Erro ao carregar: " + esc(e.message));
@@ -785,6 +787,103 @@ $("ft-add").addEventListener("click", () => {
   COLS_FAT.forEach(([k]) => (novo[k] = 0));
   FATURA.unshift(novo); renderFatura();
   $("t-fatura").querySelector('tr[data-i="0"] input').focus();
+});
+
+/* ---------- repasses amazon ---------- */
+let RP = { ciclos: [], conc: [] };
+const SELO_RP = { "Repassado": "v", "Conciliado": "v", "Conciliado (com reembolso)": "v", "Aberto (ainda acumulando)": "n",
+  "Em ciclo aberto": "n", "Fechado, aguardando depósito": "a", "Aguardando depósito": "a", "Aguardando liquidação": "a",
+  "Reembolsado": "n", "Cancelado": "n", "ATRASADO": "r", "Só na Amazon": "r" };
+const seloRP = (s) => `<span class="selo ${SELO_RP[s] || "n"}">${esc(s)}</span>`;
+const dtBR = (d) => (d ? new Date(String(d).length === 10 ? d + "T12:00" : d).toLocaleDateString("pt-BR") : "—");
+
+async function carregarRepasses() {
+  $("t-conc").innerHTML = `<tr><td>Carregando…</td></tr>`;
+  const { data, error } = await sb.rpc("amz_painel", { p_de: $("de").value, p_ate: $("ate").value });
+  if (error) {
+    if (/JWT|acesso negado/i.test(error.message)) return mostrarLogin("Sua sessão expirou. Entre novamente.");
+    return ($("t-conc").innerHTML = `<tr><td>Erro: ${esc(error.message)}</td></tr>`);
+  }
+  RP = { ciclos: data.ciclos || [], conc: data.conciliacao || [] };
+  const av = $("rp-aviso");
+  if (!data.tem_dados) {
+    av.innerHTML = "⚠️ A integração com a Amazon ainda não trouxe os repasses. Enquanto isso, os pedidos do Tiny aparecem como <b>Aguardando liquidação</b>.";
+    av.classList.remove("hidden");
+  } else {
+    av.innerHTML = `Dados da Amazon atualizados em ${new Date(data.atualizado).toLocaleString("pt-BR")}.`;
+    av.classList.toggle("hidden", false);
+  }
+  const sts = [...new Set(RP.conc.map((c) => c.status_conciliacao))].sort();
+  const v = $("rp-status").value;
+  $("rp-status").innerHTML = `<option value="">Todos os status</option>` + sts.map((s) => `<option ${s === v ? "selected" : ""}>${esc(s)}</option>`).join("");
+  renderCiclos(); renderConc();
+}
+
+function renderCiclos() {
+  const de = $("de").value, ate = $("ate").value;
+  const C = RP.ciclos, soma = (f) => C.filter(f).reduce((s, c) => s + N(c.valor), 0), cont = (f) => C.filter(f).length;
+  const pagoNoPer = (c) => c.status === "Repassado" && c.data_deposito && c.data_deposito.slice(0, 10) >= de && c.data_deposito.slice(0, 10) <= ate;
+  const aguard = (c) => c.status === "Fechado, aguardando depósito" || c.status === "ATRASADO";
+  $("rp-pago").textContent = brl(soma(pagoNoPer)); $("rp-pago-s").textContent = `${cont(pagoNoPer)} depósito(s)`;
+  $("rp-aguard").textContent = brl(soma(aguard)); $("rp-aguard-s").textContent = `${cont(aguard)} ciclo(s) fechado(s)`;
+  const ab = (c) => c.status === "Aberto (ainda acumulando)";
+  $("rp-aberto").textContent = brl(soma(ab)); $("rp-aberto-s").textContent = "ainda acumulando";
+  $("t-ciclos").innerHTML = `<tr><th>Início</th><th>Fim</th><th>Status</th><th>Depósito</th><th class="num">Valor</th><th class="num">Pedidos</th><th class="num">Lançamentos</th><th>Conta</th></tr>` +
+    (C.length ? C.map((c, i) => `<tr class="lin" data-i="${i}"><td>${dtBR(c.inicio)}</td><td>${c.fim ? dtBR(c.fim) : "—"}</td><td>${seloRP(c.status)}</td>
+      <td>${dtBR(c.data_deposito)}</td><td class="num ${N(c.valor) < 0 ? "desce" : ""}">${brl(c.valor)}</td><td class="num">${int(c.pedidos)}</td>
+      <td class="num">${int(c.eventos)}</td><td>${c.conta_final ? "final " + esc(c.conta_final) : "—"}</td></tr>`).join("")
+      : `<tr><td colspan="8">Nenhum ciclo no período.</td></tr>`);
+  $("t-ciclos").querySelectorAll("tr.lin").forEach((tr) => tr.addEventListener("click", () => abrirCiclo(C[tr.dataset.i])));
+}
+
+function abrirCiclo(c) {
+  const tipos = Object.entries(c.por_tipo || {}).sort((a, b) => a[1] - b[1]);
+  const peds = RP.conc.filter((x) => x.grupo_id === c.grupo_id);
+  $("modal-corpo").innerHTML = `<h2>Ciclo de repasse</h2>
+    <p class="nota">${dtBR(c.inicio)} a ${c.fim ? dtBR(c.fim) : "hoje"} · ${seloRP(c.status)} ${c.data_deposito ? "· depositado em " + dtBR(c.data_deposito) : ""}</p>
+    <table class="conta">${tipos.map(([t, v]) => `<tr><td>${esc(t)}</td><td class="${v < 0 ? "desce" : ""}">${brl(v)}</td></tr>`).join("")}
+      <tr class="tot"><td>= Valor do repasse</td><td>${brl(c.valor)}</td></tr></table>
+    <p class="nota" style="margin-top:12px">${int(c.pedidos)} pedidos neste ciclo${peds.length < c.pedidos ? " (a lista abaixo mostra só os do período escolhido)" : ""}.</p>
+    <div class="rolagem baixa"><table class="tabela">${peds.slice(0, 300).map((p) => `<tr><td>${esc(p.pedido)}</td><td>${dtBR(p.data_pedido)}</td><td class="num">${brl(p.valor_repassado)}</td></tr>`).join("")}</table></div>`;
+  $("modal").classList.remove("hidden");
+}
+
+function filtrosConc() {
+  const q = $("rp-busca").value.trim().toLowerCase(), s = $("rp-status").value;
+  return RP.conc.filter((c) => (!s || c.status_conciliacao === s) && (!q || String(c.pedido).toLowerCase().includes(q)));
+}
+function renderConc() {
+  const T = RP.conc.filter((c) => c.status_conciliacao !== "Cancelado");
+  const ok = T.filter((c) => /^Conciliado/.test(c.status_conciliacao)).length;
+  $("rp-conc").textContent = T.length ? pct1(ok / T.length) : "—"; $("rp-conc-s").textContent = `${int(ok)} de ${int(T.length)} pedidos`;
+  const atr = T.filter((c) => c.status_conciliacao === "ATRASADO" || c.status_conciliacao === "Só na Amazon");
+  $("rp-atr").textContent = int(atr.length); $("rp-atr").className = atr.length ? "desce" : "";
+  $("rp-atr-s").textContent = atr.length ? brl(atr.reduce((s, c) => s + N(c.valor_pedido), 0)) + " em pedidos" : "nenhum";
+  const L = filtrosConc(), max = 1500, V = L.slice(0, max), dis = window.EH_ADMIN ? "" : "disabled";
+  $("t-conc").innerHTML = `<tr><th>Data</th><th>Pedido</th><th>Tiny</th><th>UF</th><th class="num">Valor pedido</th><th class="num">Repassado</th><th>Depósito</th><th>Status</th><th class="num">Dias</th><th>Ação sugerida</th><th>Observação</th></tr>` +
+    (V.length ? V.map((c, i) => `<tr data-i="${i}"><td>${dtBR(c.data_pedido)}</td><td class="sku">${esc(c.pedido)}</td><td>${esc(c.situacao || "—")}</td><td>${esc(c.uf || "")}</td>
+      <td class="num">${c.valor_pedido == null ? "—" : brl(c.valor_pedido)}</td><td class="num">${c.valor_repassado == null ? "—" : brl(c.valor_repassado)}</td>
+      <td>${dtBR(c.data_deposito)}</td><td>${seloRP(c.status_conciliacao)}</td><td class="num">${c.dias_em_aberto ?? ""}</td>
+      <td class="acao">${esc(c.acao_sugerida || "")}</td>
+      <td class="obs"><input data-obs="${i}" value="${esc(c.observacao || "")}" placeholder="${window.EH_ADMIN ? "anotar…" : ""}" ${dis}></td></tr>`).join("")
+      : `<tr><td colspan="11">Nenhum pedido no período/filtro.</td></tr>`);
+  $("rp-rodape").textContent = L.length > max ? `Mostrando ${max} de ${int(L.length)}. Use os filtros ou exporte o CSV.` : "";
+  $("t-conc").querySelectorAll("[data-obs]").forEach((el) => el.addEventListener("change", async () => {
+    const c = V[Number(el.dataset.obs)], obs = el.value.trim();
+    const { error } = await sb.from("amz_conciliacao_obs").upsert({ pedido: c.pedido, observacao: obs || null, atualizado_em: new Date().toISOString() }, { onConflict: "pedido" });
+    if (error) { el.style.borderColor = "var(--rosa)"; el.title = "Erro ao salvar: " + error.message; return; }
+    c.observacao = obs; el.style.borderColor = "var(--verde)"; setTimeout(() => (el.style.borderColor = ""), 1500);
+  }));
+}
+["rp-busca", "rp-status"].forEach((id) => $(id).addEventListener(id === "rp-busca" ? "input" : "change", renderConc));
+$("rp-csv").addEventListener("click", () => {
+  const cols = ["data_pedido", "pedido", "situacao", "uf", "valor_pedido", "liq_venda", "liq_outros", "valor_repassado", "data_liquidacao", "data_deposito", "status_conciliacao", "dias_em_aberto", "acao_sugerida", "observacao"];
+  const csv = [cols.join(";")].concat(filtrosConc().map((r) => cols.map((k) => {
+    let x = r[k] ?? ""; if (k !== "pedido" && x !== "" && !isNaN(x)) x = String(x).replace(".", ",");
+    return `"${String(x).replace(/"/g, '""')}"`; }).join(";"))).join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }));
+  a.download = `repasses_amazon_${$("de").value}_${$("ate").value}.csv`; a.click();
 });
 
 sb.auth.onAuthStateChange((ev) => {
