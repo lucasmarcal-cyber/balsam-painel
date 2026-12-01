@@ -26,6 +26,27 @@
     <label>Senha<input id="senha" type="password" autocomplete="current-password" required></label>
     <button type="submit" id="btn-entrar">Entrar</button>
     <p id="login-erro" class="erro"></p>
+    <a href="#" id="link-esqueci" class="link-sutil">Esqueci minha senha</a>
+  </form>
+
+  <form id="form-esqueci" class="card login-card hidden">
+    <div class="marca"><span class="marca-ponto"></span>BALSAM</div>
+    <p class="sub">Recuperar senha</p>
+    <p class="nota-login">Digite o e-mail do seu acesso. Vamos mandar um link para você criar uma senha nova.</p>
+    <label>E-mail<input id="esq-email" type="email" autocomplete="username" required></label>
+    <button type="submit" id="btn-esqueci">Enviar link</button>
+    <p id="esq-msg" class="erro"></p>
+    <a href="#" id="link-voltar" class="link-sutil">← Voltar para o login</a>
+  </form>
+
+  <form id="form-nova" class="card login-card hidden">
+    <div class="marca"><span class="marca-ponto"></span>BALSAM</div>
+    <p class="sub">Criar senha nova</p>
+    <label>Senha nova<input id="nova1" type="password" autocomplete="new-password" minlength="8" required></label>
+    <label>Repita a senha nova<input id="nova2" type="password" autocomplete="new-password" minlength="8" required></label>
+    <p class="nota-login">Mínimo de 8 caracteres.</p>
+    <button type="submit" id="btn-nova">Salvar senha e entrar</button>
+    <p id="nova-msg" class="erro"></p>
   </form>
 </section>
 

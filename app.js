@@ -1,3 +1,6 @@
+// Link de recuperação de senha chega com #...type=recovery (ou erro, se expirou)
+const VEIO_RECUPERAR = /type=recovery/.test(location.hash);
+const ERRO_LINK = /error_code=otp_expired|error=access_denied/.test(location.hash);
 const sb = window.supabase.createClient(window.BALSAM.SUPABASE_URL, window.BALSAM.SUPABASE_KEY);
 const $ = (id) => document.getElementById(id);
 const CORES = ["#22e3f5", "#9b7bff", "#3ef0a1", "#ffc155", "#ff5c8a", "#5b8cff", "#f472b6", "#a3e635"];
@@ -19,13 +22,62 @@ function cor(canal) {
 /* ---------- login ---------- */
 async function iniciar() {
   const { data } = await sb.auth.getSession();
+  if (VEIO_RECUPERAR && data.session) return mostrarNovaSenha();
+  if (ERRO_LINK) { history.replaceState(null, "", location.pathname); return mostrarLogin("O link de recuperação expirou ou já foi usado. Peça um novo em \"Esqueci minha senha\"."); }
   data.session ? abrirPainel() : mostrarLogin();
+}
+function telaLogin(qual) {
+  ["form-login", "form-esqueci", "form-nova"].forEach((id) => $(id).classList.toggle("hidden", id !== qual));
 }
 function mostrarLogin(msg = "") {
   $("tela-painel").classList.add("hidden");
   $("tela-login").classList.remove("hidden");
+  telaLogin("form-login");
   $("login-erro").textContent = msg;
 }
+function mostrarNovaSenha() {
+  window.EM_RECUPERACAO = true;
+  history.replaceState(null, "", location.pathname);
+  $("tela-painel").classList.add("hidden");
+  $("tela-login").classList.remove("hidden");
+  telaLogin("form-nova");
+  $("nova-msg").textContent = "";
+  $("nova1").focus();
+}
+$("link-esqueci").addEventListener("click", (e) => {
+  e.preventDefault(); telaLogin("form-esqueci");
+  $("esq-email").value = $("email").value.trim(); $("esq-msg").textContent = ""; $("esq-msg").className = "erro";
+  $("esq-email").focus();
+});
+$("link-voltar").addEventListener("click", (e) => { e.preventDefault(); telaLogin("form-login"); });
+$("form-esqueci").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const email = $("esq-email").value.trim();
+  $("btn-esqueci").disabled = true; $("esq-msg").className = "erro"; $("esq-msg").textContent = "";
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + "/" });
+  $("btn-esqueci").disabled = false;
+  if (error && /rate|seconds|limit/i.test(error.message))
+    return ($("esq-msg").textContent = "Muitos pedidos seguidos. Espere alguns minutos e tente de novo.");
+  if (error) return ($("esq-msg").textContent = "Não foi possível enviar: " + error.message);
+  // mesma mensagem exista ou não o e-mail (não revela quem tem conta)
+  $("esq-msg").className = "erro ok";
+  $("esq-msg").textContent = "Se esse e-mail tiver acesso, o link chega em alguns minutos. Olhe também o spam. O link vale por 1 hora.";
+});
+$("form-nova").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const s1 = $("nova1").value, s2 = $("nova2").value;
+  if (s1.length < 8) return ($("nova-msg").textContent = "A senha precisa ter pelo menos 8 caracteres.");
+  if (s1 !== s2) return ($("nova-msg").textContent = "As duas senhas não são iguais.");
+  $("btn-nova").disabled = true;
+  const { error } = await sb.auth.updateUser({ password: s1 });
+  $("btn-nova").disabled = false;
+  if (error && /different from the old|same/i.test(error.message)) return ($("nova-msg").textContent = "A senha nova precisa ser diferente da antiga.");
+  if (error && /weak|short/i.test(error.message)) return ($("nova-msg").textContent = "Senha fraca. Use letras e números, com 8 caracteres ou mais.");
+  if (error) return ($("nova-msg").textContent = "Não foi possível salvar: " + error.message);
+  window.EM_RECUPERACAO = false;
+  $("nova1").value = $("nova2").value = "";
+  abrirPainel();
+});
 $("form-login").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("btn-entrar").disabled = true;
@@ -735,5 +787,8 @@ $("ft-add").addEventListener("click", () => {
   $("t-fatura").querySelector('tr[data-i="0"] input').focus();
 });
 
-sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") mostrarLogin(); });
+sb.auth.onAuthStateChange((ev) => {
+  if (ev === "SIGNED_OUT") mostrarLogin();
+  if (ev === "PASSWORD_RECOVERY") setTimeout(mostrarNovaSenha, 0);
+});
 iniciar();
