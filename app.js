@@ -174,14 +174,14 @@ function tabelaEstoque(linhas) {
 /* ---------- abas ---------- */
 function trocarAba(aba) {
   document.querySelectorAll("#abas button").forEach((b) => b.classList.toggle("ativo", b.dataset.aba === aba));
-  document.querySelector("main.conteudo:not(#aba-custos):not(#aba-margem)").classList.toggle("hidden", aba !== "painel");
-  $("aba-custos").classList.toggle("hidden", aba !== "custos");
-  $("aba-margem").classList.toggle("hidden", aba !== "margem");
-  $("periodos").classList.toggle("hidden", aba === "custos");
+  ["painel", "margem", "dre", "lanc", "custos"].forEach((x) => $("aba-" + x).classList.toggle("hidden", x !== aba));
+  $("periodos").classList.toggle("hidden", !["painel", "margem"].includes(aba));
   window.ABA = aba;
   if (aba === "painel") aviso(window._avisoPainel || ""); else aviso("");
   if (aba === "custos") carregarCustos();
   if (aba === "margem") carregarMargem();
+  if (aba === "dre") carregarDre();
+  if (aba === "lanc") carregarLanc();
 }
 document.querySelectorAll("#abas button").forEach((b) => b.addEventListener("click", () => trocarAba(b.dataset.aba)));
 
@@ -394,6 +394,345 @@ $("m-csv").addEventListener("click", () => {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
   a.download = `margem_${$("de").value}_${$("ate").value}.csv`; a.click();
+});
+
+/* ---------- utilitários de número (aceita 1.234,56 · 1234,56 · 1234.56) ---------- */
+const parseBR = (s) => {
+  s = String(s ?? "").trim().replace(/[R$\s%]/g, ""); if (!s) return null;
+  if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
+  else if (/\.\d{3}(\.|$)/.test(s)) s = s.replace(/\./g, "");
+  const n = Number(s); return isNaN(n) ? null : n;
+};
+const N = (v) => Number(v) || 0;
+const num2 = (v) => N(v).toFixed(2).replace(".", ",");
+const pct1 = (v) => (isFinite(v) ? (v * 100).toFixed(1).replace(".", ",") + "%" : "—");
+const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+const mesRot = (d) => MESES[Number(d.slice(5, 7)) - 1] + "/" + d.slice(2, 4);
+const fimMes = (m) => { const [y, mm] = m.split("-").map(Number); return iso(new Date(y, mm, 0)); };
+const somaMes = (m, n) => { const [y, mm] = m.split("-").map(Number); const d = new Date(y, mm - 1 + n, 1); return iso(d).slice(0, 7); };
+
+/* ---------- DRE ---------- */
+let DRE = [], DRE_TOT = null;
+const dreAbertos = new Set();
+
+function pontoEq(fix, mc, regime) {
+  if (fix <= 0) return 0;
+  if (regime === "REAL") return mc > 0 ? fix / mc : Infinity;
+  // Presumido: IRPJ 15%×8% + CSLL 9%×12% = 2,28% do faturamento; adicional de IR 10% sobre o que passar de R$ 250 mil/mês
+  let F = mc - 0.0228 > 0 ? fix / (mc - 0.0228) : Infinity;
+  if (F > 250000) F = mc - 0.0308 > 0 ? (fix - 2000) / (mc - 0.0308) : Infinity;
+  return F;
+}
+
+function derivar(o) {
+  o.rec_liq = o.receita - o.cancelamentos;
+  o.impostos = o.icms_sp + o.difal + o.pis + o.cofins + o.cbs + o.ibs + o.ipi_deb;
+  o.lucro_bruto = o.rec_liq - o.impostos - o.cmv;
+  o.canal = o.tarifa_cheia - o.rebate + o.frete + o.cupom;
+  o.ads = o.ads_prod + o.ads_seg;
+  o.full = o.full_arm + o.full_col + o.full_inc;
+  o.outros_canal = o.difal_ret + o.devol + o.tar_av;
+  o.mc_final = o.margem - o.ads - o.full - o.outros_canal;
+  o.desp = o.fixas + o.desp_mes;
+  o.ll = o.lair - o.ir;
+  o.mc_pct = o.rec_liq ? o.mc_final / o.rec_liq : 0;
+  return o;
+}
+function calcMes(x) {
+  const o = {};
+  for (const k in x) o[k] = ["mes", "regime", "fatura_atualizada"].includes(k) ? x[k] : N(x[k]);
+  derivar(o);
+  o.pe = pontoEq(o.desp, o.mc_pct, o.regime);
+  return o;
+}
+const CAMPOS_SOMA = ["receita","cancelamentos","icms_sp","difal","pis","cofins","cbs","ibs","ipi_deb","cmv","tarifa_cheia","rebate","frete","cupom","margem","ads_prod","ads_seg","full_arm","full_col","full_inc","difal_ret","devol","tar_av","fixas","desp_mes","ir","lair","itens","pend_canal","sem_custo"];
+function somar(lista) {
+  const t = {}; CAMPOS_SOMA.forEach((k) => (t[k] = lista.reduce((s, o) => s + N(o[k]), 0)));
+  return derivar(t);
+}
+
+const LINHAS_DRE = [
+  { rot: "Receita bruta de vendas", k: "receita" },
+  { rot: "(−) Cancelamentos", k: "cancelamentos", neg: 1 },
+  { rot: "= Receita líquida", k: "rec_liq", tipo: "sub" },
+  { rot: "(−) Impostos sobre vendas", k: "impostos", neg: 1, filhos: [["ICMS SP", "icms_sp"], ["DIFAL (ICMS do estado do cliente)", "difal"], ["PIS", "pis"], ["COFINS", "cofins"], ["CBS", "cbs"], ["IBS", "ibs"], ["IPI", "ipi_deb"]] },
+  { rot: "(−) Custo das mercadorias (CMV, líquido de créditos)", k: "cmv", neg: 1 },
+  { rot: "= Lucro bruto", k: "lucro_bruto", tipo: "sub" },
+  { rot: "(−) Custos do canal por venda", k: "canal", neg: 1, pend: 1, filhos: [["Tarifa do marketplace", "tarifa_cheia"], ["(+) Rebate", "rebate", 1], ["Frete do vendedor", "frete"], ["Cupom do vendedor", "cupom"]] },
+  { rot: "(−) Publicidade (Ads)", k: "ads", neg: 1, fat: 1, filhos: [["Product Ads", "ads_prod"], ["Ads de seguidores", "ads_seg"]] },
+  { rot: "(−) Mercado Livre Full", k: "full", neg: 1, fat: 1, filhos: [["Armazenagem", "full_arm"], ["Coleta", "full_col"], ["Inconformidade", "full_inc"]] },
+  { rot: "(−) Outros da fatura do canal", k: "outros_canal", neg: 1, fat: 1, filhos: [["DIFAL retido pelo ML", "difal_ret"], ["Devoluções", "devol"], ["Tarifas avulsas", "tar_av"]] },
+  { rot: "= Margem de contribuição", k: "mc_final", tipo: "sub" },
+  { rot: "(−) Despesas fixas", k: "fixas", neg: 1 },
+  { rot: "(−) Despesas do mês", k: "desp_mes", neg: 1 },
+  { rot: "= Lucro antes do IR/CSLL", k: "lair", tipo: "sub" },
+  { rot: "(−) IRPJ + CSLL", k: "ir", neg: 1 },
+  { rot: "= Lucro líquido", k: "ll", tipo: "fim" },
+];
+
+function dreInit() {
+  if ($("dre-de").value) return;
+  const atual = iso(new Date()).slice(0, 7), seis = somaMes(atual, -5);
+  $("dre-de").value = seis < "2026-09" ? "2026-09" : seis;
+  $("dre-ate").value = atual;
+}
+
+async function carregarDre() {
+  dreInit();
+  if ($("dre-de").value > $("dre-ate").value) $("dre-ate").value = $("dre-de").value;
+  $("t-dre").innerHTML = `<tr><td>Carregando…</td></tr>`;
+  const { data, error } = await sb.rpc("dre", { p_de: $("dre-de").value + "-01", p_ate: $("dre-ate").value + "-01" });
+  if (error) {
+    if (/JWT|acesso negado/i.test(error.message)) return mostrarLogin("Sua sessão expirou. Entre novamente.");
+    return ($("t-dre").innerHTML = `<tr><td>Erro: ${esc(error.message)}</td></tr>`);
+  }
+  DRE = (data || []).map(calcMes);
+  DRE_TOT = somar(DRE);
+  renderDre(); simInit(); graficoPe();
+}
+
+function celula(o, k, neg, linha) {
+  const v = N(o[k]);
+  if (linha?.pend && o.itens > 0 && o.pend_canal >= o.itens && !v) return `<td class="num estim">pendente</td>`;
+  if (linha?.fat && o.mes && !o.fatura_atualizada) return `<td class="num estim">sem fatura</td>`;
+  const txt = neg ? (v ? brl(-v) : "—") : brl(v);
+  const cls = !neg && v < 0 ? " desce" : "";
+  return `<td class="num${cls}">${txt}</td>`;
+}
+
+function renderDre() {
+  if (!DRE.length) return ($("t-dre").innerHTML = `<tr><td>Sem dados no período.</td></tr>`);
+  const T = DRE_TOT;
+  let h = `<tr><th>Conta</th>${DRE.map((o) => `<th class="num" title="Regime ${o.regime === "REAL" ? "Lucro Real" : "Lucro Presumido"}">${mesRot(o.mes)}<br><small>${o.regime === "REAL" ? "Real" : "Presumido"}</small></th>`).join("")}<th class="num">Total</th><th class="num">% rec. líq.</th></tr>`;
+  LINHAS_DRE.forEach((L, i) => {
+    const aberto = dreAbertos.has(i);
+    const cls = L.filhos ? "grupo" + (aberto ? " aberto" : "") : L.tipo || "";
+    h += `<tr class="${cls}" data-i="${i}"><td>${L.rot}</td>${DRE.map((o) => celula(o, L.k, L.neg, L)).join("")}${celula(T, L.k, L.neg)}<td class="num pc">${T.rec_liq ? pct1(N(T[L.k]) / T.rec_liq) : "—"}</td></tr>`;
+    (L.filhos || []).forEach(([rot, k, positivo]) => {
+      h += `<tr class="det${aberto ? "" : " hidden"}"><td>${rot}</td>${DRE.map((o) => celula(o, k, !positivo, L)).join("")}${celula(T, k, !positivo)}<td class="num pc">${T.rec_liq ? pct1(N(T[k]) / T.rec_liq) : "—"}</td></tr>`;
+    });
+  });
+  $("t-dre").innerHTML = h;
+  $("t-dre").querySelectorAll("tr.grupo td:first-child").forEach((td) => td.addEventListener("click", () => {
+    const i = Number(td.parentElement.dataset.i); dreAbertos.has(i) ? dreAbertos.delete(i) : dreAbertos.add(i); renderDre();
+  }));
+
+  // KPIs
+  const n = DRE.length;
+  $("d-rec").textContent = brl(T.rec_liq); $("d-rec-s").textContent = `média ${brl(T.rec_liq / n)}/mês · ${int(T.itens)} itens`;
+  $("d-mc").textContent = brl(T.mc_final); $("d-mc-s").textContent = pct1(T.mc_pct) + " da receita líquida";
+  $("d-fix").textContent = brl(T.desp); $("d-fix-s").textContent = T.desp ? `média ${brl(T.desp / n)}/mês` : "nada lançado ainda";
+  $("d-ll").textContent = brl(T.ll); $("d-ll").className = T.ll < 0 ? "desce" : "";
+  $("d-ll-s").textContent = T.rec_liq ? pct1(T.ll / T.rec_liq) + " da receita líquida · IR/CSLL " + brl(T.ir) : "";
+  const regimeAtual = DRE[n - 1].regime, peMedio = pontoEq(T.desp / n, T.mc_pct, regimeAtual);
+  if (!T.desp) { $("d-pe").textContent = "—"; $("d-pe-s").textContent = "lance as despesas fixas para calcular"; }
+  else if (!isFinite(peMedio)) { $("d-pe").textContent = "não atinge"; $("d-pe-s").textContent = "margem não cobre as despesas"; }
+  else {
+    $("d-pe").textContent = brl(peMedio) + "/mês";
+    const folga = (T.rec_liq / n) / peMedio - 1;
+    $("d-pe-s").textContent = (folga >= 0 ? "faturando " + pct1(folga) + " acima" : "faltam " + pct1(-folga)) + " (média do período)";
+  }
+
+  // Avisos
+  const av = [];
+  if (T.pend_canal) av.push("⚠️ Tarifa, frete e cupom do Mercado Livre ainda <b>não entram</b> (falta a integração com o ML). Margem e lucro aparecem <b>acima do real</b> — no ML esses custos costumam levar de 15% a 25% do faturamento.");
+  const semFat = DRE.filter((o) => !o.fatura_atualizada).map((o) => mesRot(o.mes));
+  if (semFat.length) av.push(`Sem fatura do ML lançada em <b>${semFat.join(", ")}</b> (Ads, Full, DIFAL retido) — lance em <b>Lançamentos</b>.`);
+  if (T.sem_custo) av.push(`${int(T.sem_custo)} itens vendidos sem custo cadastrado entram com custo zero — cadastre em <b>Custos</b>.`);
+  if (!T.desp) av.push("Nenhuma despesa fixa lançada: o lucro ainda não desconta aluguel, salários, contador etc.");
+  $("dre-aviso").innerHTML = av.join("<br>"); $("dre-aviso").classList.toggle("hidden", !av.length);
+}
+
+function graficoPe() {
+  graficos.pe?.destroy();
+  if (!DRE.length) return;
+  const temPe = DRE.some((o) => o.pe > 0 && isFinite(o.pe));
+  graficos.pe = new Chart($("g-pe"), {
+    data: {
+      labels: DRE.map((o) => mesRot(o.mes)),
+      datasets: [
+        { type: "bar", label: "Receita líquida", data: DRE.map((o) => o.rec_liq), backgroundColor: "rgba(34,227,245,.55)", borderRadius: 4, order: 2 },
+        ...(temPe ? [{ type: "line", label: "Ponto de equilíbrio", data: DRE.map((o) => (o.pe > 0 && isFinite(o.pe) ? o.pe : null)), borderColor: "#ff5c8a", backgroundColor: "#ff5c8a", borderWidth: 2, pointRadius: 3, tension: 0.2, order: 1 }] : []),
+      ],
+    },
+    options: {
+      maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+      plugins: { legend: { position: "bottom", labels: { boxWidth: 10, boxHeight: 10 } },
+        tooltip: { callbacks: { label: (c) => ` ${c.dataset.label}: ${brl(c.raw)}` } },
+        subtitle: { display: !temPe, text: "Lance as despesas fixas para ver a linha do ponto de equilíbrio", color: "#ffc155" } },
+      scales: { x: { grid: { display: false } }, y: { ticks: { callback: (v) => "R$ " + Number(v).toLocaleString("pt-BR") } } },
+    },
+  });
+}
+
+/* simulador */
+function simInit() {
+  const atual = iso(new Date()).slice(0, 7);
+  let base = DRE.filter((o) => o.mes.slice(0, 7) !== atual && o.itens > 0);
+  if (!base.length) base = DRE;
+  const t = somar(base), n = base.length || 1;
+  $("s-fat").value = int(t.rec_liq / n);
+  $("s-mc").value = (t.mc_pct * 100).toFixed(1).replace(".", ",");
+  $("s-fix").value = int(t.desp / n);
+  $("s-reg").value = DRE[DRE.length - 1]?.regime || "PRESUMIDO";
+  simCalc();
+}
+function simCalc() {
+  const F = parseBR($("s-fat").value) || 0, mc = (parseBR($("s-mc").value) || 0) / 100, fx = parseBR($("s-fix").value) || 0, reg = $("s-reg").value;
+  const mcR = F * mc, lair = mcR - fx;
+  const ir = reg === "PRESUMIDO"
+    ? 0.15 * 0.08 * F + 0.10 * Math.max(0.08 * F - 20000, 0) + 0.09 * 0.12 * F
+    : lair > 0 ? 0.15 * lair + 0.10 * Math.max(lair - 20000, 0) + 0.09 * lair : 0;
+  const ll = lair - ir, pe = pontoEq(fx, mc, reg);
+  const lin = (r, v, c = "") => `<tr class="${c}"><td>${r}</td><td>${v}</td></tr>`;
+  $("s-res").innerHTML =
+    lin("Margem de contribuição", brl(mcR)) +
+    lin("(−) Despesas fixas", brl(-fx)) +
+    lin("= Lucro antes do IR/CSLL", `<span class="${lair < 0 ? "desce" : ""}">${brl(lair)}</span>`) +
+    lin(`(−) IRPJ + CSLL (${reg === "REAL" ? "Real: sobre o lucro" : "Presumido: sobre o faturamento"})`, brl(-ir)) +
+    lin("= Lucro líquido / mês", `<span class="${ll < 0 ? "desce" : "sobe"}">${brl(ll)}${F ? " · " + pct1(ll / F) : ""}</span>`, "tot") +
+    lin("Ponto de equilíbrio", !fx ? "—" : isFinite(pe) ? brl(pe) + "/mês" : "margem não cobre as despesas") +
+    `<tr><td colspan="2" class="nota sim-nota">A margem % já inclui os impostos sobre venda do regime dos meses escolhidos. Trocar o regime aqui muda só o IRPJ/CSLL — na mudança para o Real, PIS/COFINS viram CBS/IBS com crédito, e isso aparece nos meses de 2027.</td></tr>`;
+}
+["s-fat", "s-mc", "s-fix"].forEach((id) => $(id).addEventListener("input", simCalc));
+$("s-reg").addEventListener("change", simCalc);
+["dre-de", "dre-ate"].forEach((id) => $(id).addEventListener("change", carregarDre));
+$("dre-csv").addEventListener("click", () => {
+  if (!DRE.length) return;
+  const f = (v) => `"${num2(v)}"`;
+  const linhas = [["Conta", ...DRE.map((o) => mesRot(o.mes)), "Total"].join(";")];
+  LINHAS_DRE.forEach((L) => {
+    const sinal = L.neg ? -1 : 1;
+    linhas.push([`"${L.rot}"`, ...DRE.map((o) => f(sinal * N(o[L.k]))), f(sinal * N(DRE_TOT[L.k]))].join(";"));
+    (L.filhos || []).forEach(([rot, k, pos]) => {
+      const s = pos ? 1 : -1;
+      linhas.push([`"   ${rot}"`, ...DRE.map((o) => f(s * N(o[k]))), f(s * N(DRE_TOT[k]))].join(";"));
+    });
+  });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["﻿" + linhas.join("\n")], { type: "text/csv;charset=utf-8" }));
+  a.download = `dre_${$("dre-de").value}_${$("dre-ate").value}.csv`; a.click();
+});
+
+/* ---------- lançamentos ---------- */
+let FIXAS = [], DESP = [], FATURA = [];
+const COLS_FAT = [["product_ads", "Product Ads"], ["ads_seguidores", "Ads seguid."], ["full_armazenagem", "Full armaz."], ["full_coleta", "Full coleta"], ["full_inconformidade", "Full inconf."], ["difal_retido", "DIFAL retido"], ["devolucoes", "Devoluções"], ["tarifas_avulsas", "Tarifas avulsas"]];
+function msgLanc(t, ok = false) { $("lanc-msg").innerHTML = t; $("lanc-msg").className = "nota " + (ok ? "ok-flash" : "desce"); }
+const fmtMes = (d) => (d ? mesRot(d) : "—");
+
+async function carregarLanc() {
+  if (!$("fx-ini").value) {
+    const m = iso(new Date()).slice(0, 7);
+    $("fx-ini").value = m; $("dm-filtro").value = m; $("dm-data").value = iso(new Date());
+  }
+  let qd = sb.from("despesas_mes").select("*").order("data", { ascending: false }).order("id", { ascending: false });
+  if ($("dm-filtro").value) qd = qd.gte("data", $("dm-filtro").value + "-01").lte("data", fimMes($("dm-filtro").value));
+  const [f, d, ft] = await Promise.all([
+    sb.from("despesas_fixas").select("*").order("mes_inicio", { ascending: false }).order("id"),
+    qd, sb.from("fatura_canal").select("*").order("mes", { ascending: false }),
+  ]);
+  const e = f.error || d.error || ft.error;
+  if (e) return msgLanc("Erro ao carregar: " + esc(e.message));
+  FIXAS = f.data; DESP = d.data; FATURA = ft.data;
+  renderFixas(); renderDesp(); renderFatura();
+}
+
+function renderFixas() {
+  const hoje = iso(new Date()).slice(0, 7) + "-01";
+  const ativa = (x) => x.mes_inicio <= hoje && (!x.mes_fim || x.mes_fim >= hoje);
+  $("fx-total").textContent = "Ativas hoje: " + brl(FIXAS.filter(ativa).reduce((s, x) => s + N(x.valor_mensal), 0)) + "/mês";
+  $("t-fixas").innerHTML = `<tr><th>Descrição</th><th class="num">Valor / mês</th><th>Início</th><th>Fim</th><th>Situação</th><th class="so-admin"></th></tr>` +
+    (FIXAS.length ? FIXAS.map((x) => `<tr><td>${esc(x.descricao)}</td><td class="num">${brl(x.valor_mensal)}</td><td>${fmtMes(x.mes_inicio)}</td><td>${x.mes_fim ? fmtMes(x.mes_fim) : "sem fim"}</td>
+      <td>${ativa(x) ? '<span class="selo v">ativa</span>' : x.mes_inicio > hoje ? '<span class="selo a">futura</span>' : '<span class="selo n">encerrada</span>'}</td>
+      <td class="so-admin" style="white-space:nowrap">${!x.mes_fim ? `<button class="sec mini" data-enc="${x.id}">Encerrar</button> ` : ""}<button class="sec mini perigo" data-delf="${x.id}">Excluir</button></td></tr>`).join("")
+      : `<tr><td colspan="6">Nenhuma despesa fixa lançada ainda. Comece pelas maiores: aluguel, salários, contador, sistemas.</td></tr>`);
+  $("t-fixas").querySelectorAll("[data-enc]").forEach((b) => b.addEventListener("click", () => encerrarFixa(Number(b.dataset.enc))));
+  $("t-fixas").querySelectorAll("[data-delf]").forEach((b) => b.addEventListener("click", () => excluir("despesas_fixas", Number(b.dataset.delf), "esta despesa fixa")));
+}
+
+async function encerrarFixa(id) {
+  const x = FIXAS.find((f) => f.id === id);
+  const m = prompt(`Último mês em que "${x.descricao}" foi paga (formato AAAA-MM, ex.: 2026-12):`, iso(new Date()).slice(0, 7));
+  if (!m) return;
+  if (!/^\d{4}-\d{2}$/.test(m.trim())) return msgLanc("Mês inválido. Use AAAA-MM, ex.: 2026-12.");
+  if (m.trim() + "-01" < x.mes_inicio) return msgLanc("O fim não pode ser antes do início.");
+  const { error } = await sb.from("despesas_fixas").update({ mes_fim: m.trim() + "-01" }).eq("id", id);
+  if (error) return msgLanc("Erro: " + esc(error.message));
+  msgLanc(`✔ "${esc(x.descricao)}" encerrada em ${mesRot(m.trim() + "-01")}.`, true); carregarLanc();
+}
+
+async function excluir(tabela, id, nome) {
+  if (!confirm(`Excluir ${nome}? Isso não pode ser desfeito.`)) return;
+  const { error } = await sb.from(tabela).delete().eq("id", id);
+  if (error) return msgLanc("Erro ao excluir: " + esc(error.message));
+  msgLanc("✔ Excluído.", true); carregarLanc();
+}
+
+$("fx-add").addEventListener("click", async () => {
+  const descricao = $("fx-desc").value.trim(), valor = parseBR($("fx-val").value), ini = $("fx-ini").value, fim = $("fx-fim").value;
+  if (!descricao) return msgLanc("Informe a descrição da despesa fixa.");
+  if (!valor || valor <= 0) return msgLanc("Informe o valor por mês (ex.: 3.500,00).");
+  if (!ini) return msgLanc("Informe o mês de início.");
+  if (fim && fim < ini) return msgLanc("O mês de fim não pode ser antes do início.");
+  const { error } = await sb.from("despesas_fixas").insert({ descricao, valor_mensal: valor, mes_inicio: ini + "-01", mes_fim: fim ? fim + "-01" : null });
+  if (error) return msgLanc("Erro ao salvar: " + esc(error.message));
+  $("fx-desc").value = ""; $("fx-val").value = ""; $("fx-fim").value = "";
+  msgLanc(`✔ "${esc(descricao)}" lançada: ${brl(valor)}/mês a partir de ${mesRot(ini + "-01")}.`, true); carregarLanc();
+});
+
+function renderDesp() {
+  $("dm-total").textContent = "Total: " + brl(DESP.reduce((s, x) => s + N(x.valor), 0));
+  $("t-desp").innerHTML = `<tr><th>Data</th><th>Descrição</th><th class="num">Valor</th><th class="so-admin"></th></tr>` +
+    (DESP.length ? DESP.map((x) => `<tr><td>${new Date(x.data + "T12:00").toLocaleDateString("pt-BR")}</td><td>${esc(x.descricao)}</td><td class="num">${brl(x.valor)}</td>
+      <td class="so-admin"><button class="sec mini perigo" data-deld="${x.id}">Excluir</button></td></tr>`).join("")
+      : `<tr><td colspan="4">Nenhuma despesa avulsa neste mês.</td></tr>`);
+  $("t-desp").querySelectorAll("[data-deld]").forEach((b) => b.addEventListener("click", () => excluir("despesas_mes", Number(b.dataset.deld), "esta despesa")));
+}
+$("dm-filtro").addEventListener("change", carregarLanc);
+$("dm-add").addEventListener("click", async () => {
+  const data = $("dm-data").value, descricao = $("dm-desc").value.trim(), valor = parseBR($("dm-val").value);
+  if (!data) return msgLanc("Informe a data.");
+  if (!descricao) return msgLanc("Informe a descrição.");
+  if (!valor || valor <= 0) return msgLanc("Informe o valor (ex.: 850,00).");
+  const { error } = await sb.from("despesas_mes").insert({ data, descricao, valor });
+  if (error) return msgLanc("Erro ao salvar: " + esc(error.message));
+  $("dm-desc").value = ""; $("dm-val").value = "";
+  $("dm-filtro").value = data.slice(0, 7);
+  msgLanc(`✔ "${esc(descricao)}" lançada: ${brl(valor)} em ${new Date(data + "T12:00").toLocaleDateString("pt-BR")}.`, true); carregarLanc();
+});
+
+function renderFatura() {
+  const dis = window.EH_ADMIN ? "" : "disabled";
+  $("t-fatura").innerHTML = `<tr><th>Mês</th>${COLS_FAT.map(([, r]) => `<th class="num">${r}</th>`).join("")}<th class="num">Total</th><th>Origem</th><th class="so-admin"></th></tr>` +
+    FATURA.map((x, i) => `<tr data-i="${i}" class="${x._novo ? "novo sujo" : ""}"><td class="sku">${mesRot(x.mes)}</td>
+      ${COLS_FAT.map(([k]) => `<td><input class="num" data-f="${k}" value="${num2(x[k])}" ${dis}></td>`).join("")}
+      <td class="num tot-fat">${brl(COLS_FAT.reduce((s, [k]) => s + N(x[k]), 0))}</td><td>${esc(x.origem)}</td>
+      <td class="so-admin"><button class="mini salvar ${x._novo ? "" : "hidden"}">Salvar</button></td></tr>`).join("");
+  $("t-fatura").querySelectorAll("tr[data-i]").forEach((tr) => {
+    tr.querySelectorAll("input").forEach((el) => el.addEventListener("input", () => {
+      tr.classList.add("sujo"); tr.querySelector(".salvar").classList.remove("hidden");
+      tr.querySelector(".tot-fat").textContent = brl([...tr.querySelectorAll("input")].reduce((s, e) => s + (parseBR(e.value) || 0), 0));
+    }));
+    tr.querySelector(".salvar").addEventListener("click", () => salvarFatura(tr));
+  });
+}
+async function salvarFatura(tr) {
+  const x = FATURA[Number(tr.dataset.i)], reg = { mes: x.mes, canal: x.canal || "Mercado Livre", origem: "manual", atualizado_em: new Date().toISOString() };
+  for (const [k, r] of COLS_FAT) {
+    const v = parseBR(tr.querySelector(`[data-f="${k}"]`).value);
+    if (v == null && tr.querySelector(`[data-f="${k}"]`).value.trim()) return msgLanc(`Valor inválido em ${r} (${mesRot(x.mes)}).`);
+    reg[k] = v || 0;
+  }
+  const { error } = await sb.from("fatura_canal").upsert(reg, { onConflict: "mes,canal" });
+  if (error) return msgLanc("Erro ao salvar a fatura: " + esc(error.message));
+  msgLanc(`✔ Fatura de ${mesRot(x.mes)} salva. A DRE já usa os novos valores.`, true); carregarLanc();
+}
+$("ft-add").addEventListener("click", () => {
+  const ultimo = FATURA.length ? FATURA[0].mes.slice(0, 7) : somaMes(iso(new Date()).slice(0, 7), -1);
+  const novo = { mes: somaMes(ultimo, 1) + "-01", canal: "Mercado Livre", origem: "manual", _novo: true };
+  COLS_FAT.forEach(([k]) => (novo[k] = 0));
+  FATURA.unshift(novo); renderFatura();
+  $("t-fatura").querySelector('tr[data-i="0"] input').focus();
 });
 
 sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") mostrarLogin(); });

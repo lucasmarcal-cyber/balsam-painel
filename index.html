@@ -36,6 +36,8 @@
     <nav class="abas" id="abas">
       <button data-aba="painel" class="ativo">Painel</button>
       <button data-aba="margem">Margem por venda</button>
+      <button data-aba="dre">DRE</button>
+      <button data-aba="lanc">Lançamentos</button>
       <button data-aba="custos">Custos</button>
     </nav>
     <div class="periodos" id="periodos">
@@ -56,7 +58,7 @@
 
   <div id="aviso" class="aviso hidden"></div>
 
-  <main class="conteudo">
+  <main class="conteudo" id="aba-painel">
     <div class="kpis">
       <div class="card kpi destaque"><span class="rot">Faturamento</span><b id="k-fat">—</b><small id="k-fat-var"></small></div>
       <div class="card kpi"><span class="rot">Pedidos</span><b id="k-ped">—</b><small id="k-ped-var"></small></div>
@@ -116,6 +118,85 @@
       <p class="nota">Clique numa linha para ver a conta completa. Margem %: <span class="desce">vermelho</span> negativa · <span style="color:var(--ambar)">amarelo</span> 0–10% · <span class="sobe">verde</span> a partir de 15%.</p>
       <div class="rolagem alta"><table class="tabela" id="t-margem"></table></div>
       <p class="nota" id="m-rodape"></p>
+    </div>
+  </main>
+
+  <!-- DRE -->
+  <main class="conteudo hidden" id="aba-dre">
+    <div class="card barra-dre">
+      <div class="linha-titulo">
+        <h2>DRE gerencial mensal</h2>
+        <div class="acoes">
+          <label class="mes">De <input type="month" id="dre-de"></label>
+          <label class="mes">até <input type="month" id="dre-ate"></label>
+          <button id="dre-csv" class="sec">Exportar CSV</button>
+        </div>
+      </div>
+      <div class="aviso-fixo" id="dre-aviso"></div>
+    </div>
+    <div class="kpis">
+      <div class="card kpi"><span class="rot">Receita líquida</span><b id="d-rec">—</b><small id="d-rec-s"></small></div>
+      <div class="card kpi"><span class="rot">Margem de contribuição</span><b id="d-mc">—</b><small id="d-mc-s"></small></div>
+      <div class="card kpi"><span class="rot">Despesas fixas + do mês</span><b id="d-fix">—</b><small id="d-fix-s"></small></div>
+      <div class="card kpi destaque"><span class="rot">Lucro líquido</span><b id="d-ll">—</b><small id="d-ll-s"></small></div>
+      <div class="card kpi"><span class="rot">Ponto de equilíbrio</span><b id="d-pe">—</b><small id="d-pe-s"></small></div>
+    </div>
+    <div class="card">
+      <p class="nota">Competência: cada venda entra no mês do pedido. Custos dos canais (Ads, Full, DIFAL retido) vêm da fatura do mês — cadastre em <b>Lançamentos</b>. Clique no nome de uma linha agrupada para abrir o detalhe.</p>
+      <div class="rolagem alta"><table class="tabela dre" id="t-dre"></table></div>
+    </div>
+    <div class="grid-2">
+      <div class="card">
+        <h2>Ponto de equilíbrio por mês</h2>
+        <p class="nota">Faturamento líquido mínimo para cobrir as despesas fixas, com a margem de contribuição de cada mês (já descontados Ads, Full e DIFAL retido; no Presumido também o IRPJ/CSLL, que é proporcional ao faturamento).</p>
+        <div class="grafico"><canvas id="g-pe"></canvas></div>
+      </div>
+      <div class="card">
+        <h2>Simulador</h2>
+        <p class="nota">Começa com a média do período escolhido. Mude os números para ver o efeito no lucro.</p>
+        <div class="sim">
+          <label>Faturamento líquido / mês (R$)<input id="s-fat" inputmode="decimal"></label>
+          <label>Margem de contribuição (%)<input id="s-mc" inputmode="decimal"></label>
+          <label>Despesas fixas / mês (R$)<input id="s-fix" inputmode="decimal"></label>
+          <label>Regime<select id="s-reg"><option value="PRESUMIDO">Lucro Presumido</option><option value="REAL">Lucro Real</option></select></label>
+        </div>
+        <table class="conta" id="s-res"></table>
+      </div>
+    </div>
+  </main>
+
+  <!-- LANÇAMENTOS -->
+  <main class="conteudo hidden" id="aba-lanc">
+    <p id="lanc-msg" class="nota"></p>
+    <div class="card">
+      <div class="linha-titulo"><h2>Despesas fixas (todo mês)</h2><b id="fx-total" class="total-dir"></b></div>
+      <p class="nota">Aluguel, salários, contador, sistemas… Entram na DRE em todos os meses entre o início e o fim (fim vazio = continua). Para mudar um valor, encerre o antigo no mês anterior e lance o novo — assim o histórico fica certo.</p>
+      <div class="form-linha so-admin">
+        <input id="fx-desc" placeholder="Descrição (ex.: Aluguel galpão)">
+        <input id="fx-val" placeholder="Valor por mês" inputmode="decimal">
+        <label class="mes">início <input type="month" id="fx-ini"></label>
+        <label class="mes">fim <input type="month" id="fx-fim"></label>
+        <button id="fx-add">+ Adicionar</button>
+      </div>
+      <div class="rolagem"><table class="tabela" id="t-fixas"></table></div>
+    </div>
+    <div class="card">
+      <div class="linha-titulo"><h2>Despesas do mês (avulsas)</h2>
+        <div class="acoes"><label class="mes">mês <input type="month" id="dm-filtro"></label><b id="dm-total" class="total-dir"></b></div></div>
+      <p class="nota">Gastos que acontecem uma vez: manutenção, compra de material, multa, viagem…</p>
+      <div class="form-linha so-admin">
+        <input type="date" id="dm-data">
+        <input id="dm-desc" placeholder="Descrição">
+        <input id="dm-val" placeholder="Valor" inputmode="decimal">
+        <button id="dm-add">+ Adicionar</button>
+      </div>
+      <div class="rolagem"><table class="tabela" id="t-desp"></table></div>
+    </div>
+    <div class="card">
+      <div class="linha-titulo"><h2>Fatura do Mercado Livre por mês</h2>
+        <div class="acoes so-admin"><button id="ft-add" class="sec">+ Próximo mês</button></div></div>
+      <p class="nota">Custos que o ML cobra à parte (não aparecem pedido a pedido). Set–nov vieram do Hub. Até a integração com o ML, lance os meses novos aqui, olhando a fatura em Faturamento → Tarifas e faturas.</p>
+      <div class="rolagem"><table class="tabela editavel" id="t-fatura"></table></div>
     </div>
   </main>
 
