@@ -1,5 +1,13 @@
 // Link de recuperação de senha chega com #...type=recovery (ou erro, se expirou)
 const VEIO_RECUPERAR = /type=recovery/.test(location.hash);
+// Volta da autorização da Amazon Ads: ?code=...&state=balsam_ads (vale ~5 min; guardado até o login)
+(() => {
+  const q = new URLSearchParams(location.search);
+  if (q.get("state") === "balsam_ads" && (q.get("code") || q.get("error"))) {
+    try { sessionStorage.setItem("ads_retorno", JSON.stringify({ code: q.get("code"), erro: q.get("error_description") || q.get("error") })); } catch (e) {}
+    history.replaceState(null, "", location.pathname);
+  }
+})();
 const ERRO_LINK = /error_code=otp_expired|error=access_denied/.test(location.hash);
 const sb = window.supabase.createClient(window.BALSAM.SUPABASE_URL, window.BALSAM.SUPABASE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -100,8 +108,10 @@ async function abrirPainel() {
   $("tela-painel").classList.remove("hidden");
   window.EH_ADMIN = perfil.papel === "admin";
   document.body.classList.toggle("leitura", !window.EH_ADMIN);
-  trocarAba("painel");
-  definirPeriodo("30");
+  if (!(await processarRetornoAds())) {
+    trocarAba("painel");
+    definirPeriodo("30");
+  }
   clearInterval(timer);
   timer = setInterval(carregar, 5 * 60 * 1000);
 }
@@ -805,6 +815,7 @@ async function carregarRepasses() {
     return ($("t-conc").innerHTML = `<tr><td>Erro: ${esc(error.message)}</td></tr>`);
   }
   RP = { ciclos: data.ciclos || [], conc: data.conciliacao || [] };
+  carregarAdsStatus();
   const av = $("rp-aviso");
   if (!data.tem_dados) {
     av.innerHTML = "⚠️ A integração com a Amazon ainda não trouxe os repasses. Enquanto isso, os pedidos do Tiny aparecem como <b>Aguardando liquidação</b>.";
@@ -885,6 +896,38 @@ $("rp-csv").addEventListener("click", () => {
   a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }));
   a.download = `repasses_amazon_${$("de").value}_${$("ate").value}.csv`; a.click();
 });
+
+/* ---------- Amazon Ads: conexão ---------- */
+async function processarRetornoAds() {
+  let ret = null;
+  try { ret = JSON.parse(sessionStorage.getItem("ads_retorno") || "null"); sessionStorage.removeItem("ads_retorno"); } catch (e) {}
+  if (!ret) return false;
+  trocarAba("repasses"); definirPeriodo("30");
+  if (!window.EH_ADMIN) { aviso("Só o administrador pode conectar a Amazon Ads."); return true; }
+  if (ret.erro || !ret.code) { aviso("A Amazon não autorizou o acesso aos anúncios: " + (ret.erro || "sem código") + ". Tente o botão Conectar de novo."); return true; }
+  const { error } = await sb.rpc("amz_ads_receber_codigo", { p_code: ret.code, p_redirect: location.origin + "/" });
+  aviso(error ? "Não foi possível registrar a autorização: " + error.message
+              : "✔ Autorização da Amazon Ads recebida. Em alguns minutos o sistema conecta e começa a trazer os anúncios dos últimos 90 dias.");
+  setTimeout(carregarAdsStatus, 1500);
+  return true;
+}
+async function carregarAdsStatus() {
+  const box = $("ads-status");
+  if (!window.EH_ADMIN) return box.classList.add("hidden");
+  const { data, error } = await sb.rpc("amz_ads_status", { p_redirect: location.origin + "/" });
+  if (error || !data) return box.classList.add("hidden");
+  const txt = {
+    sem_cliente: "<b>Amazon Ads:</b> cadastre o client_id e o client_secret do app de Ads na tabela tokens (servico amazon_ads).",
+    nao_autorizado: "<b>Amazon Ads:</b> ainda não conectado. Clique em Conectar, entre com a conta de anúncios e aprove o acesso.",
+    processando: "<b>Amazon Ads:</b> autorização recebida, conectando…",
+    conectado: `<b>Amazon Ads:</b> conectado ✔ (${esc(data.perfil || "Brasil")})${data.ultimo_dia ? " · anúncios até " + dtBR(data.ultimo_dia) : " · primeira carga em andamento"}`,
+  }[data.estado] || "";
+  const erro = data.erro ? `<br><span class="desce">${esc(data.erro)}</span>` : "";
+  const botao = data.estado === "nao_autorizado" || (data.erro && data.link) ? `<a class="botao" href="${esc(data.link)}">Conectar Amazon Ads</a>` : "";
+  box.innerHTML = `<span>${txt}${erro}</span>${botao}`;
+  box.classList.toggle("hidden", data.estado === "conectado" && !data.erro && !!data.ultimo_dia);
+  if (data.estado === "processando") setTimeout(carregarAdsStatus, 20000);
+}
 
 sb.auth.onAuthStateChange((ev) => {
   if (ev === "SIGNED_OUT") mostrarLogin();

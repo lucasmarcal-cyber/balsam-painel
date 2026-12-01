@@ -211,3 +211,6 @@ button.perigo { color: var(--rosa); border-color: rgba(255,92,138,.35); }
 #t-ciclos td, #t-conc td { white-space: nowrap; font-size: 12.5px; }
 #t-conc td.obs input { min-width: 220px; }
 #t-conc td.acao { white-space: normal; min-width: 260px; color: var(--ambar); font-size: 12px; }
+
+.ads-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 14px 18px; font-size: 13px; }
+.ads-status a.botao { display: inline-block; padding: 9px 14px; border-radius: 10px; background: var(--ciano); color: #02121a; font-weight: 600; text-decoration: none; }
