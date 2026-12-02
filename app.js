@@ -142,8 +142,11 @@ function abrirCalendario() {
   CAL.ini = $("de").value || null; CAL.fim = $("ate").value || null;
   const base = new Date((CAL.fim || iso(new Date())) + "T12:00");
   CAL.mes = new Date(base.getFullYear(), base.getMonth() - 1, 1); // mostra o mês do fim e o anterior
-  $("cal-pop").classList.remove("hidden"); $("cal-btn").setAttribute("aria-expanded", "true");
+  const pop = $("cal-pop");
+  pop.style.left = "0"; pop.style.right = "auto";
+  pop.classList.remove("hidden"); $("cal-btn").setAttribute("aria-expanded", "true");
   renderCalendario();
+  if (innerWidth > 640 && pop.getBoundingClientRect().right > innerWidth - 12) { pop.style.left = "auto"; pop.style.right = "0"; }
 }
 function fecharCalendario() { $("cal-pop").classList.add("hidden"); $("cal-btn").setAttribute("aria-expanded", "false"); }
 function renderCalendario() {
@@ -190,10 +193,13 @@ document.addEventListener("click", () => { if (!$("cal-pop").classList.contains(
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") fecharCalendario(); });
 
 /* ---------- dados ---------- */
+let REQ_ID = 0; // cada carregamento novo invalida as respostas antigas ainda em trânsito
 async function carregar() {
   if (window.ABA === "margem") return carregarMargem();
   if (window.ABA === "repasses") return carregarRepasses();
+  const meu = ++REQ_ID;
   const { data, error } = await sb.rpc("painel", { p_de: $("de").value, p_ate: $("ate").value });
+  if (meu !== REQ_ID) return;
   if (error) {
     if (/JWT|acesso negado/i.test(error.message)) return mostrarLogin("Sua sessão expirou. Entre novamente.");
     return aviso("Não foi possível carregar os dados: " + error.message);
@@ -430,13 +436,15 @@ const pctFmt = (v) => (v == null ? "—" : (v * 100).toFixed(1).replace(".", ","
 const classePct = (v) => (v == null ? "pct-n" : v < 0 ? "pct-r" : v < 0.10 ? "pct-a" : v >= 0.15 ? "pct-v" : "pct-n");
 
 async function carregarMargem() {
+  const meu = ++REQ_ID, pDe = $("de").value, pAte = $("ate").value;
   $("t-margem").innerHTML = `<tr><td>Carregando…</td></tr>`;
   let todos = [], de = 0;
   while (true) {
     const { data, error } = await sb.from("margem_itens").select("*")
-      .gte("data_pedido", $("de").value).lte("data_pedido", $("ate").value)
+      .gte("data_pedido", pDe).lte("data_pedido", pAte)
       .order("data_pedido", { ascending: false }).order("id_pedido", { ascending: false }).order("seq")
       .range(de, de + 999);
+    if (meu !== REQ_ID) return; // o período mudou enquanto carregava
     if (error) return ($("t-margem").innerHTML = `<tr><td>Erro: ${esc(error.message)}</td></tr>`);
     todos = todos.concat(data); if (data.length < 1000 || todos.length >= 20000) break; de += 1000;
   }
@@ -898,8 +906,10 @@ const seloRP = (s) => `<span class="selo ${SELO_RP[s] || "n"}">${esc(s)}</span>`
 const dtBR = (d) => (d ? new Date(String(d).length === 10 ? d + "T12:00" : d).toLocaleDateString("pt-BR") : "—");
 
 async function carregarRepasses() {
+  const meu = ++REQ_ID;
   $("t-conc").innerHTML = `<tr><td>Carregando…</td></tr>`;
   const { data, error } = await sb.rpc("amz_painel", { p_de: $("de").value, p_ate: $("ate").value });
+  if (meu !== REQ_ID) return;
   if (error) {
     if (/JWT|acesso negado/i.test(error.message)) return mostrarLogin("Sua sessão expirou. Entre novamente.");
     return ($("t-conc").innerHTML = `<tr><td>Erro: ${esc(error.message)}</td></tr>`);
