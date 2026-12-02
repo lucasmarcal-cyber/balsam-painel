@@ -613,24 +613,27 @@ function somar(lista) {
   return derivar(t);
 }
 
+// cat: rec = receitas (verde) · sai = saídas (rosa) · res = resultados (ciano)
 const LINHAS_DRE = [
-  { rot: "Receita bruta de vendas", k: "receita" },
-  { rot: "(−) Cancelamentos", k: "cancelamentos", neg: 1 },
-  { rot: "= Receita líquida", k: "rec_liq", tipo: "sub" },
-  { rot: "(−) Impostos sobre vendas", k: "impostos", neg: 1, filhos: [["ICMS SP", "icms_sp"], ["DIFAL (ICMS do estado do cliente)", "difal"], ["PIS", "pis"], ["COFINS", "cofins"], ["CBS", "cbs"], ["IBS", "ibs"], ["IPI", "ipi_deb"]] },
-  { rot: "(−) Custo das mercadorias (CMV, líquido de créditos)", k: "cmv", neg: 1 },
-  { rot: "= Lucro bruto", k: "lucro_bruto", tipo: "sub" },
-  { rot: "(−) Custos do canal por venda", k: "canal", neg: 1, pend: 1, filhos: [["Tarifa do marketplace", "tarifa_cheia"], ["(+) Rebate", "rebate", 1], ["Frete do vendedor", "frete"], ["Cupom do vendedor", "cupom"]] },
-  { rot: "(−) Publicidade (Ads)", k: "ads", neg: 1, fat: 1, filhos: [["Product Ads", "ads_prod"], ["Ads de seguidores", "ads_seg"]] },
-  { rot: "(−) Mercado Livre Full", k: "full", neg: 1, fat: 1, filhos: [["Armazenagem", "full_arm"], ["Coleta", "full_col"], ["Inconformidade", "full_inc"]] },
-  { rot: "(−) Outros da fatura do canal", k: "outros_canal", neg: 1, fat: 1, filhos: [["DIFAL retido pelo ML", "difal_ret"], ["Devoluções", "devol"], ["Tarifas avulsas", "tar_av"]] },
-  { rot: "= Margem de contribuição", k: "mc_final", tipo: "sub" },
-  { rot: "(−) Despesas fixas", k: "fixas", neg: 1 },
-  { rot: "(−) Despesas do mês", k: "desp_mes", neg: 1 },
-  { rot: "= Lucro antes do IR/CSLL", k: "lair", tipo: "sub" },
-  { rot: "(−) IRPJ + CSLL", k: "ir", neg: 1 },
-  { rot: "= Lucro líquido", k: "ll", tipo: "fim" },
+  { rot: "Receita bruta de vendas", k: "receita", cat: "rec" },
+  { rot: "(−) Cancelamentos", k: "cancelamentos", neg: 1, cat: "sai" },
+  { rot: "= Receita líquida", k: "rec_liq", tipo: "sub", cat: "rec" },
+  { rot: "(−) Impostos sobre vendas", k: "impostos", neg: 1, cat: "sai", filhos: [["ICMS SP", "icms_sp"], ["DIFAL (ICMS do estado do cliente)", "difal"], ["PIS", "pis"], ["COFINS", "cofins"], ["CBS", "cbs"], ["IBS", "ibs"], ["IPI", "ipi_deb"]] },
+  { rot: "(−) Custo das mercadorias (CMV, líquido de créditos)", k: "cmv", neg: 1, cat: "sai" },
+  { rot: "= Lucro bruto", k: "lucro_bruto", tipo: "sub", cat: "res" },
+  { rot: "(−) Custos do canal por venda", k: "canal", neg: 1, pend: 1, cat: "sai", filhos: [["Tarifa do marketplace", "tarifa_cheia"], ["(+) Rebate", "rebate", 1], ["Frete do vendedor", "frete"], ["Cupom do vendedor", "cupom"]] },
+  { rot: "(−) Publicidade (Ads)", k: "ads", neg: 1, fat: 1, cat: "sai", filhos: [["Product Ads", "ads_prod"], ["Ads de seguidores", "ads_seg"]] },
+  { rot: "(−) Full / FBA (armazenagem, coleta, remoção)", k: "full", neg: 1, fat: 1, cat: "sai", filhos: [["Armazenagem", "full_arm"], ["Coleta / remoção", "full_col"], ["Inconformidade", "full_inc"]] },
+  { rot: "(−) Outros da fatura do canal", k: "outros_canal", neg: 1, fat: 1, cat: "sai", filhos: [["DIFAL retido pelo ML", "difal_ret"], ["Devoluções e reembolsos", "devol"], ["Tarifas avulsas e ajustes", "tar_av"]] },
+  { rot: "= Margem de contribuição", k: "mc_final", tipo: "sub", cat: "res" },
+  { rot: "(−) Despesas fixas", k: "fixas", neg: 1, cat: "sai", rateio: 1 },
+  { rot: "(−) Despesas do mês", k: "desp_mes", neg: 1, cat: "sai", rateio: 1 },
+  { rot: "= Lucro antes do IR/CSLL", k: "lair", tipo: "sub", cat: "res" },
+  { rot: "(−) IRPJ + CSLL", k: "ir", neg: 1, cat: "sai", rateio: 1 },
+  { rot: "= Lucro líquido", k: "ll", tipo: "fim", cat: "res" },
 ];
+let DRE_CANAL = ""; // "" = empresa toda (padrão)
+const CANAIS_COM_FATURA = ["", "Mercado Livre", "Amazon"];
 
 function dreInit() {
   if ($("dre-de").value) return;
@@ -643,7 +646,13 @@ async function carregarDre() {
   dreInit();
   if ($("dre-de").value > $("dre-ate").value) $("dre-ate").value = $("dre-de").value;
   $("t-dre").innerHTML = `<tr><td>Carregando…</td></tr>`;
-  const { data, error } = await sb.rpc("dre", { p_de: $("dre-de").value + "-01", p_ate: $("dre-ate").value + "-01" });
+  const pDe = $("dre-de").value + "-01", pAte = $("dre-ate").value + "-01";
+  const [res, can] = await Promise.all([
+    sb.rpc("dre", { p_de: pDe, p_ate: pAte, p_canal: DRE_CANAL || null }),
+    sb.rpc("dre_canais", { p_de: pDe, p_ate: pAte }),
+  ]);
+  const { data, error } = res;
+  renderCanaisDre(can.data || []);
   if (error) {
     if (/JWT|acesso negado/i.test(error.message)) return mostrarLogin("Sua sessão expirou. Entre novamente.");
     return ($("t-dre").innerHTML = `<tr><td>Erro: ${esc(error.message)}</td></tr>`);
@@ -653,10 +662,22 @@ async function carregarDre() {
   renderDre(); simInit(); graficoPe();
 }
 
+function renderCanaisDre(lista) {
+  if (DRE_CANAL && !lista.some((c) => c.grupo === DRE_CANAL)) lista = lista.concat([{ grupo: DRE_CANAL, fat: 0 }]);
+  const total = lista.reduce((s, c) => s + N(c.fat), 0);
+  const botao = (valor, nome, fat) => `<button data-canal="${esc(valor)}" class="${DRE_CANAL === valor ? "ativo" : ""}" role="tab" aria-selected="${DRE_CANAL === valor}">
+      <b>${esc(nome)}</b><small>${brl(fat)}${valor && total ? " · " + pct1(fat / total) : ""}</small></button>`;
+  $("dre-canais").innerHTML = botao("", "Empresa toda", total) + lista.map((c) => botao(c.grupo, c.grupo, N(c.fat))).join("");
+  $("dre-canais").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+    if (DRE_CANAL === b.dataset.canal) return;
+    DRE_CANAL = b.dataset.canal; carregarDre();
+  }));
+}
+
 function celula(o, k, neg, linha) {
   const v = N(o[k]);
   if (linha?.pend && o.itens > 0 && o.pend_canal >= o.itens && !v) return `<td class="num estim">pendente</td>`;
-  if (linha?.fat && o.mes && !o.fatura_atualizada) return `<td class="num estim">sem fatura</td>`;
+  if (linha?.fat && o.mes && !o.fatura_atualizada && CANAIS_COM_FATURA.includes(DRE_CANAL)) return `<td class="num estim">sem fatura</td>`;
   const txt = neg ? (v ? brl(-v) : "—") : brl(v);
   const cls = !neg && v < 0 ? " desce" : "";
   return `<td class="num${cls}">${txt}</td>`;
@@ -668,10 +689,11 @@ function renderDre() {
   let h = `<tr><th>Conta</th>${DRE.map((o) => `<th class="num" title="Regime ${o.regime === "REAL" ? "Lucro Real" : "Lucro Presumido"}">${mesRot(o.mes)}<br><small>${o.regime === "REAL" ? "Real" : "Presumido"}</small></th>`).join("")}<th class="num">Total</th><th class="num">% rec. líq.</th></tr>`;
   LINHAS_DRE.forEach((L, i) => {
     const aberto = dreAbertos.has(i);
-    const cls = L.filhos ? "grupo" + (aberto ? " aberto" : "") : L.tipo || "";
-    h += `<tr class="${cls}" data-i="${i}"><td>${L.rot}</td>${DRE.map((o) => celula(o, L.k, L.neg, L)).join("")}${celula(T, L.k, L.neg)}<td class="num pc">${T.rec_liq ? pct1(N(T[L.k]) / T.rec_liq) : "—"}</td></tr>`;
+    const cls = (L.filhos ? "grupo" + (aberto ? " aberto" : "") : L.tipo || "") + " cat-" + L.cat;
+    const rot = L.rateio && DRE_CANAL ? `${L.rot} <span class="rateio" title="Parte do canal, proporcional ao faturamento dele no mês">rateio</span>` : L.rot;
+    h += `<tr class="${cls}" data-i="${i}"><td>${rot}</td>${DRE.map((o) => celula(o, L.k, L.neg, L)).join("")}${celula(T, L.k, L.neg)}<td class="num pc">${T.rec_liq ? pct1(N(T[L.k]) / T.rec_liq) : "—"}</td></tr>`;
     (L.filhos || []).forEach(([rot, k, positivo]) => {
-      h += `<tr class="det${aberto ? "" : " hidden"}"><td>${rot}</td>${DRE.map((o) => celula(o, k, !positivo, L)).join("")}${celula(T, k, !positivo)}<td class="num pc">${T.rec_liq ? pct1(N(T[k]) / T.rec_liq) : "—"}</td></tr>`;
+      h += `<tr class="det cat-${L.cat}${aberto ? "" : " hidden"}"><td>${rot}</td>${DRE.map((o) => celula(o, k, !positivo, L)).join("")}${celula(T, k, !positivo)}<td class="num pc">${T.rec_liq ? pct1(N(T[k]) / T.rec_liq) : "—"}</td></tr>`;
     });
   });
   $("t-dre").innerHTML = h;
@@ -697,9 +719,10 @@ function renderDre() {
 
   // Avisos
   const av = [];
-  if (T.pend_canal) av.push("⚠️ Tarifa, frete e cupom do Mercado Livre ainda <b>não entram</b> (falta a integração com o ML). Margem e lucro aparecem <b>acima do real</b> — no ML esses custos costumam levar de 15% a 25% do faturamento.");
-  const semFat = DRE.filter((o) => !o.fatura_atualizada).map((o) => mesRot(o.mes));
-  if (semFat.length) av.push(`Sem fatura do ML lançada em <b>${semFat.join(", ")}</b> (Ads, Full, DIFAL retido) — lance em <b>Lançamentos</b>.`);
+  if (DRE_CANAL) av.push(`Mostrando só <b>${esc(DRE_CANAL)}</b>. Despesas fixas, despesas do mês e IR/CSLL são da empresa toda e entram aqui <b>rateadas</b> pela parte do canal no faturamento de cada mês. A soma dos canais dá a DRE da empresa.`);
+  if (T.pend_canal) av.push(`⚠️ ${int(T.pend_canal)} itens ainda sem tarifa, frete e cupom do canal (canais sem integração, ou vendas da Amazon aguardando liquidação). Nesses itens, margem e lucro aparecem <b>acima do real</b>.`);
+  const semFat = CANAIS_COM_FATURA.includes(DRE_CANAL) ? DRE.filter((o) => !o.fatura_atualizada).map((o) => mesRot(o.mes)) : [];
+  if (semFat.length) av.push(`Sem fatura do canal em <b>${semFat.join(", ")}</b> (Ads, Full, DIFAL retido) — o do ML se lança em <b>Lançamentos</b>; o da Amazon entra sozinho.`);
   if (T.sem_custo) av.push(`${int(T.sem_custo)} itens vendidos sem custo cadastrado entram com custo zero — cadastre em <b>Custos</b>.`);
   if (!T.desp) av.push("Nenhuma despesa fixa lançada: o lucro ainda não desconta aluguel, salários, contador etc.");
   $("dre-aviso").innerHTML = av.join("<br>"); $("dre-aviso").classList.toggle("hidden", !av.length);

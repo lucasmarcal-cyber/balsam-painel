@@ -277,3 +277,25 @@ button.perigo { color: var(--rosa); border-color: rgba(255,92,138,.35); }
 .cal-grade button.ini.fim, .cal-grade button.ini:only-of-type { border-radius: 8px; }
 .cal-grade button.entre:hover { background: rgba(34,227,245,.22); }
 .periodos .cal-acoes #cal-aplicar { background: var(--ciano); color: #02121a; border-color: var(--ciano); font-weight: 600; }
+
+/* DRE: cores por tipo de linha + por canal */
+.barra-dre .canais-filtro { margin: 4px 0 10px; }
+.legenda-dre { display: flex; gap: 14px; margin: 2px 0 8px; font-size: 12px; color: var(--suave); }
+.legenda-dre .lg::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.legenda-dre .rec::before { background: var(--verde); } .legenda-dre .sai::before { background: var(--rosa); } .legenda-dre .res::before { background: var(--ciano); }
+.tabela.dre tr td:first-child { border-left: 3px solid transparent; }
+.tabela.dre tr.cat-rec td:first-child { border-left-color: var(--verde); }
+.tabela.dre tr.cat-sai td:first-child { border-left-color: rgba(255,92,138,.75); }
+.tabela.dre tr.cat-res td:first-child { border-left-color: var(--ciano); }
+.tabela.dre tr.cat-rec td { background: rgba(62,240,161,.045); }
+.tabela.dre tr.cat-rec td:first-child { color: var(--verde); }
+.tabela.dre tr.cat-sai td:first-child { color: #f4a9bf; }
+.tabela.dre tr.cat-sai td.num:not(.estim) { color: #ff8fae; }
+.tabela.dre tr.cat-res td { background: rgba(34,227,245,.06); font-weight: 700; }
+.tabela.dre tr.cat-res td:first-child { color: var(--ciano); }
+.tabela.dre tr.cat-res td.num.desce { color: var(--rosa); }
+.tabela.dre tr.fim.cat-res td { background: rgba(34,227,245,.12); font-size: 14px; border-top: 2px solid rgba(34,227,245,.45); }
+.tabela.dre tr.det.cat-sai td { background: transparent; }
+.tabela.dre tr.det.cat-sai td:first-child { color: var(--suave); border-left-color: rgba(255,92,138,.3); }
+.tabela.dre tr.det.cat-sai td.num:not(.estim) { color: #c9849a; }
+.tabela.dre .rateio { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--borda); color: var(--suave); margin-left: 6px; font-weight: 500; }
