@@ -427,16 +427,24 @@ function renderMargem() {
   $("m-preju").textContent = neg.length ? "prejuízo somado " + brl(neg.reduce((s, r) => s + Number(r.margem), 0)) : "nenhuma no período";
   $("m-sc").textContent = int(L.filter((r) => r.sem_custo).length);
   const max = 1500, V = L.slice(0, max);
-  $("t-margem").innerHTML = `<tr><th>Data</th><th>Canal</th><th>Logística</th><th>Pedido</th><th>SKU / Produto</th><th>UF</th><th class="num">Qtd</th><th class="num">Faturamento</th><th class="num">Custo</th><th class="num">Impostos</th><th class="num">DIFAL</th><th class="num">Tarifa</th><th class="num">Rebate</th><th class="num">Frete</th><th class="num">Cupom</th><th class="num">Margem R$</th><th class="num">Margem %</th></tr>` +
-    (V.length ? V.map((r, i) => `<tr class="lin ${r.sem_custo ? "semcusto" : ""}" data-i="${i}">
-      <td>${new Date(r.data_pedido + "T12:00").toLocaleDateString("pt-BR")}</td><td>${esc(r.canal)}</td><td>${esc(r.logistica)}</td>
-      <td class="num">${esc(r.numero_ecommerce ?? "")}</td>
-      <td class="prod" title="${esc(r.descricao)}"><b>${esc(r.sku)}</b> · ${esc(String(r.descricao ?? "").slice(0, 38))}</td>
+  const custoCanal = (r) => (r.tarifa == null && r.frete_vendedor == null && r.cupom == null ? null
+    : (Number(r.tarifa) || 0) - (Number(r.rebate) || 0) + (Number(r.frete_vendedor) || 0) + (Number(r.cupom) || 0));
+  const detCanal = (r) => `Tarifa ${brl(r.tarifa || 0)} · Rebate ${brl(r.rebate || 0)} · Frete ${brl(r.frete_vendedor || 0)} · Cupom ${brl(r.cupom || 0)}`;
+  $("t-margem").innerHTML = `<colgroup><col class="c-data"><col class="c-ped"><col class="c-prod"><col class="c-uf"><col class="c-qtd">
+      <col class="c-val"><col class="c-val"><col class="c-val"><col class="c-val"><col class="c-mar"><col class="c-pct"></colgroup>
+    <tr><th>Data · Canal</th><th>Pedido</th><th>SKU / Produto</th><th>UF</th><th class="num">Qtd</th><th class="num">Faturam.</th><th class="num">Custo</th>
+      <th class="num" title="Impostos líquidos; embaixo, o DIFAL que já está dentro deles">Impostos</th>
+      <th class="num" title="Tarifa − rebate + frete do vendedor + cupom">Custos canal</th><th class="num">Margem</th><th class="num">%</th></tr>` +
+    (V.length ? V.map((r, i) => { const cc = custoCanal(r), cls = classePct(n2(r.margem_pct)); return `<tr class="lin ${r.sem_custo ? "semcusto" : ""}" data-i="${i}">
+      <td><b>${new Date(r.data_pedido + "T12:00").toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" })}</b><small>${esc(r.canal)}${r.logistica && r.logistica !== "—" ? " · " + esc(r.logistica) : ""}</small></td>
+      <td class="ped">${esc(r.numero_ecommerce ?? "")}</td>
+      <td class="prod" title="${esc(r.sku)} · ${esc(r.descricao)}"><b>${esc(r.sku)}</b><small>${esc(r.descricao ?? "")}</small></td>
       <td>${esc(r.uf)}</td><td class="num">${int(r.qtd)}</td><td class="num">${brl(r.faturamento)}</td>
-      <td class="num">${r.sem_custo ? "sem custo" : brl(r.custo)}</td><td class="num">${brl(r.impostos_liq)}</td><td class="num">${brl(r.difal)}</td>
-      <td class="num">${brlOu(r.tarifa)}</td><td class="num">${brlOu(r.rebate)}</td><td class="num">${brlOu(r.frete_vendedor)}</td><td class="num">${brlOu(r.cupom)}</td>
-      <td class="num ${classePct(n2(r.margem_pct))}">${brl(r.margem)}</td><td class="num ${classePct(n2(r.margem_pct))}">${r.sem_custo ? "—" : pctFmt(n2(r.margem_pct))}</td></tr>`).join("")
-      : `<tr><td colspan="17">Nenhuma venda no período/filtro.</td></tr>`);
+      <td class="num">${r.sem_custo ? "sem custo" : brl(r.custo)}</td>
+      <td class="num">${brl(r.impostos_liq)}<small>DIFAL ${brl(r.difal)}</small></td>
+      <td class="num" ${cc == null ? "" : `title="${detCanal(r)}"`}>${cc == null ? '<span class="pend">pendente</span>' : brl(cc)}</td>
+      <td class="num ${cls}">${brl(r.margem)}</td><td class="num ${cls}">${r.sem_custo ? "—" : pctFmt(n2(r.margem_pct))}</td></tr>`; }).join("")
+      : `<tr><td colspan="11">Nenhuma venda no período/filtro.</td></tr>`);
   $("m-rodape").textContent = L.length > max ? `Mostrando as ${max} mais recentes de ${int(L.length)}. Use os filtros ou exporte o CSV para ver tudo.` : "";
   $("t-margem").querySelectorAll("tr.lin").forEach((tr) => tr.addEventListener("click", () => abrirConta(V[tr.dataset.i])));
 }
