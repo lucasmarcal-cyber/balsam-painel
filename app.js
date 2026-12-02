@@ -415,7 +415,12 @@ function filtrosMargem() {
 function renderMargem() {
   const L = filtrosMargem();
   const pend = L.filter((r) => r.pendente_canal), canaisPend = [...new Set(pend.map((r) => r.canal))];
-  $("m-aviso").innerHTML = pend.length ? `⚠️ ${int(pend.length)} itens ainda sem tarifa, frete e cupom do canal (${canaisPend.map(esc).join(", ")}): a integração desses canais ainda não foi feita, então a margem deles aparece <b>antes desses custos</b>.` : "";
+  const integrado = (c) => /amazon/i.test(c);
+  const pendAmz = pend.filter((r) => integrado(r.canal)).length, semInt = canaisPend.filter((c) => !integrado(c));
+  const partes = [];
+  if (semInt.length) partes.push(`${int(pend.length - pendAmz)} itens de ${semInt.map(esc).join(", ")} ainda sem tarifa, frete e cupom: a integração desses canais ainda não foi feita, então a margem deles aparece <b>antes desses custos</b>.`);
+  if (pendAmz) partes.push(`${int(pendAmz)} itens da Amazon aguardando liquidação: as taxas entram sozinhas quando a Amazon liquidar a venda (normalmente em poucos dias).`);
+  $("m-aviso").innerHTML = partes.length ? "⚠️ " + partes.join("<br>") : "";
   $("m-aviso").classList.toggle("hidden", !pend.length);
   const soma = (k) => L.reduce((s, r) => s + (Number(r[k]) || 0), 0);
   const fat = soma("faturamento"), mar = soma("margem");
