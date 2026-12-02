@@ -240,3 +240,40 @@ button.perigo { color: var(--rosa); border-color: rgba(255,92,138,.35); }
 .canais-filtro button.ativo b { color: var(--ciano); }
 @media (max-width: 640px) { .canais-filtro button { min-width: 0; flex: 1 1 45%; } }
 #t-margem td.prod small { font-family: Inter, sans-serif; font-size: 11.5px; }
+
+/* calendário de período personalizado */
+.cal-wrap { position: relative; }
+.periodos .cal-btn { display: inline-flex; align-items: center; gap: 7px; }
+.cal-btn small { font-family: "JetBrains Mono", monospace; font-size: 11.5px; opacity: .85; }
+.periodos .cal-btn.ativo small { opacity: 1; }
+.cal-pop { position: absolute; top: calc(100% + 8px); left: 0; z-index: 60; width: 560px; padding: 14px 16px; border-radius: 14px;
+  background: #0b1120; border: 1px solid var(--borda); box-shadow: 0 18px 50px rgba(0,0,0,.55), 0 0 24px rgba(34,227,245,.08); }
+.cal-topo { display: flex; justify-content: space-between; position: absolute; left: 10px; right: 10px; top: 10px; pointer-events: none; }
+.cal-nav { pointer-events: auto; background: transparent; border: 1px solid var(--borda); color: var(--texto); width: 30px; height: 30px; padding: 0; border-radius: 8px; font-size: 18px; line-height: 1; }
+.cal-nav:hover { border-color: var(--ciano); }
+.cal-meses { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+.cal-mes h4 { margin: 4px 0 10px; text-align: center; font-size: 13px; font-weight: 600; color: var(--texto); text-transform: capitalize; }
+.cal-grade { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.cal-grade .sem { font-size: 10.5px; color: var(--suave); text-align: center; padding: 4px 0; }
+.cal-grade button { background: transparent; border: 0; color: var(--texto); padding: 0; height: 32px; border-radius: 8px; font-size: 12.5px; font-weight: 500; }
+.cal-grade button:hover:not(:disabled) { background: rgba(34,227,245,.12); }
+.cal-grade button:disabled { color: #3a4560; cursor: default; }
+.cal-grade button.hoje { box-shadow: inset 0 0 0 1px rgba(34,227,245,.5); }
+.cal-grade button.entre { background: rgba(34,227,245,.12); border-radius: 0; }
+.cal-grade button.ini, .cal-grade button.fim { background: var(--ciano); color: #02121a; font-weight: 700; }
+.cal-rodape { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--borda); font-size: 12.5px; color: var(--suave); flex-wrap: wrap; }
+.cal-acoes { display: flex; gap: 8px; }
+.cal-acoes button { padding: 7px 14px; }
+.cal-acoes button:disabled { opacity: .45; cursor: default; }
+@media (max-width: 900px) { .cal-pop { right: auto; } }
+@media (max-width: 640px) {
+  .cal-pop { position: fixed; left: 16px; right: 16px; top: 120px; width: auto; }
+  .cal-meses { grid-template-columns: 1fr; }
+  .cal-meses .cal-mes:nth-child(2) { display: none; }
+}
+.cal-grade { gap: 3px 0; }
+.cal-grade button.ini, .cal-grade button.fim, .cal-grade button.ini:hover, .cal-grade button.fim:hover { background: var(--ciano); color: #02121a; font-weight: 700; }
+.cal-grade button.ini { border-radius: 8px 0 0 8px; } .cal-grade button.fim { border-radius: 0 8px 8px 0; }
+.cal-grade button.ini.fim, .cal-grade button.ini:only-of-type { border-radius: 8px; }
+.cal-grade button.entre:hover { background: rgba(34,227,245,.22); }
+.periodos .cal-acoes #cal-aplicar { background: var(--ciano); color: #02121a; border-color: var(--ciano); font-weight: 600; }

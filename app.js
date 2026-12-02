@@ -119,18 +119,75 @@ async function abrirPainel() {
 /* ---------- período ---------- */
 function definirPeriodo(p) {
   const hoje = new Date(); let de = new Date(hoje), ate = new Date(hoje);
+  if (p === "ontem") { de.setDate(hoje.getDate() - 1); ate = new Date(de); }
   if (p === "7" || p === "30") de.setDate(hoje.getDate() - (Number(p) - 1));
   if (p === "mes") de = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
   if (p === "mes_ant") { de = new Date(hoje.getFullYear(), hoje.getMonth() - 1, 1); ate = new Date(hoje.getFullYear(), hoje.getMonth(), 0); }
-  $("de").value = iso(de); $("ate").value = iso(ate);
-  document.querySelectorAll("#periodos button").forEach((b) => b.classList.toggle("ativo", b.dataset.p === p));
+  aplicarPeriodo(iso(de), iso(ate), p);
+}
+function aplicarPeriodo(de, ate, p) {
+  $("de").value = de; $("ate").value = ate;
+  document.querySelectorAll("#periodos > button").forEach((b) => b.classList.toggle("ativo", b.dataset.p === p));
+  $("cal-btn").classList.toggle("ativo", p === "personalizado");
+  const f = (d) => d.slice(8, 10) + "/" + d.slice(5, 7) + (d.slice(0, 4) !== String(new Date().getFullYear()) ? "/" + d.slice(2, 4) : "");
+  $("cal-rotulo").textContent = de === ate ? f(de) : f(de) + " – " + f(ate);
   carregar();
 }
-document.querySelectorAll("#periodos button").forEach((b) => b.addEventListener("click", () => definirPeriodo(b.dataset.p)));
-["de", "ate"].forEach((id) => $(id).addEventListener("change", () => {
-  document.querySelectorAll("#periodos button").forEach((b) => b.classList.remove("ativo"));
-  carregar();
-}));
+document.querySelectorAll("#periodos > button").forEach((b) => b.addEventListener("click", () => definirPeriodo(b.dataset.p)));
+
+/* ---------- calendário (período personalizado) ---------- */
+const CAL = { mes: null, ini: null, fim: null };
+const MESES_LONGOS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+function abrirCalendario() {
+  CAL.ini = $("de").value || null; CAL.fim = $("ate").value || null;
+  const base = new Date((CAL.fim || iso(new Date())) + "T12:00");
+  CAL.mes = new Date(base.getFullYear(), base.getMonth() - 1, 1); // mostra o mês do fim e o anterior
+  $("cal-pop").classList.remove("hidden"); $("cal-btn").setAttribute("aria-expanded", "true");
+  renderCalendario();
+}
+function fecharCalendario() { $("cal-pop").classList.add("hidden"); $("cal-btn").setAttribute("aria-expanded", "false"); }
+function renderCalendario() {
+  const hojeIso = iso(new Date());
+  const mes = (ref) => {
+    const y = ref.getFullYear(), m = ref.getMonth(), primeiro = new Date(y, m, 1).getDay(), dias = new Date(y, m + 1, 0).getDate();
+    let g = ["D", "S", "T", "Q", "Q", "S", "S"].map((s) => `<span class="sem">${s}</span>`).join("") + "<span></span>".repeat(primeiro);
+    for (let d = 1; d <= dias; d++) {
+      const di = iso(new Date(y, m, d));
+      const cls = [di === hojeIso && "hoje", di === CAL.ini && "ini", (di === CAL.fim || (di === CAL.ini && !CAL.fim)) && "fim",
+        CAL.ini && CAL.fim && di > CAL.ini && di < CAL.fim && "entre"].filter(Boolean).join(" ");
+      g += `<button type="button" data-d="${di}" class="${cls}" ${di > hojeIso ? "disabled" : ""}>${d}</button>`;
+    }
+    return `<div class="cal-mes"><h4>${MESES_LONGOS[m]} ${y}</h4><div class="cal-grade">${g}</div></div>`;
+  };
+  $("cal-meses").innerHTML = mes(CAL.mes) + mes(new Date(CAL.mes.getFullYear(), CAL.mes.getMonth() + 1, 1));
+  $("cal-prox").disabled = new Date(CAL.mes.getFullYear(), CAL.mes.getMonth() + 1, 1) >= new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+  $("cal-prox").style.visibility = $("cal-prox").disabled ? "hidden" : "visible";
+  const br = (d) => new Date(d + "T12:00").toLocaleDateString("pt-BR");
+  $("cal-sel").textContent = !CAL.ini ? "Clique no dia inicial e depois no final"
+    : !CAL.fim ? `De ${br(CAL.ini)} — agora clique no dia final (ou em Aplicar para só esse dia)`
+    : CAL.ini === CAL.fim ? `Dia ${br(CAL.ini)}` : `De ${br(CAL.ini)} até ${br(CAL.fim)}`;
+  $("cal-aplicar").disabled = !CAL.ini;
+  $("cal-meses").querySelectorAll("button[data-d]").forEach((b) => b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const d = b.dataset.d;
+    if (!CAL.ini || CAL.fim) { CAL.ini = d; CAL.fim = null; }
+    else if (d < CAL.ini) { CAL.fim = CAL.ini; CAL.ini = d; }
+    else CAL.fim = d;
+    renderCalendario();
+  }));
+}
+$("cal-btn").addEventListener("click", (e) => { e.stopPropagation(); $("cal-pop").classList.contains("hidden") ? abrirCalendario() : fecharCalendario(); });
+$("cal-pop").addEventListener("click", (e) => e.stopPropagation());
+$("cal-ant").addEventListener("click", () => { CAL.mes = new Date(CAL.mes.getFullYear(), CAL.mes.getMonth() - 1, 1); renderCalendario(); });
+$("cal-prox").addEventListener("click", () => { CAL.mes = new Date(CAL.mes.getFullYear(), CAL.mes.getMonth() + 1, 1); renderCalendario(); });
+$("cal-cancelar").addEventListener("click", fecharCalendario);
+$("cal-aplicar").addEventListener("click", () => {
+  if (!CAL.ini) return;
+  fecharCalendario();
+  aplicarPeriodo(CAL.ini, CAL.fim || CAL.ini, "personalizado");
+});
+document.addEventListener("click", () => { if (!$("cal-pop").classList.contains("hidden")) fecharCalendario(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") fecharCalendario(); });
 
 /* ---------- dados ---------- */
 async function carregar() {

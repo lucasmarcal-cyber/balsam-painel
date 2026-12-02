@@ -64,13 +64,29 @@
     </nav>
     <div class="periodos" id="periodos">
       <button data-p="hoje">Hoje</button>
+      <button data-p="ontem">Ontem</button>
       <button data-p="7">7 dias</button>
       <button data-p="30" class="ativo">30 dias</button>
       <button data-p="mes">Este mês</button>
       <button data-p="mes_ant">Mês passado</button>
-      <span class="datas">
-        <input type="date" id="de"> <span>→</span> <input type="date" id="ate">
-      </span>
+      <div class="cal-wrap">
+        <button type="button" id="cal-btn" class="cal-btn" aria-haspopup="dialog" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M7 2h2v2h6V2h2v2h3a1 1 0 0 1 1 1v15a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3V2Zm12 8H5v9h14v-9ZM5 8h14V6H5v2Z"/></svg>
+          <span>Personalizado</span><small id="cal-rotulo"></small>
+        </button>
+        <div class="cal-pop hidden" id="cal-pop" role="dialog" aria-label="Escolher período">
+          <div class="cal-topo">
+            <button type="button" class="cal-nav" id="cal-ant" aria-label="Mês anterior">‹</button>
+            <button type="button" class="cal-nav" id="cal-prox" aria-label="Próximo mês">›</button>
+          </div>
+          <div class="cal-meses" id="cal-meses"></div>
+          <div class="cal-rodape">
+            <span id="cal-sel">Clique no dia inicial e depois no final</span>
+            <div class="cal-acoes"><button type="button" class="sec" id="cal-cancelar">Cancelar</button><button type="button" id="cal-aplicar" disabled>Aplicar</button></div>
+          </div>
+        </div>
+      </div>
+      <input type="hidden" id="de"><input type="hidden" id="ate">
     </div>
     <div class="usuario">
       <span id="usuario-nome"></span>
