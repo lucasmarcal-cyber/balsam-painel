@@ -165,8 +165,30 @@
       <div class="linha-titulo">
         <h2>DRE gerencial mensal</h2>
         <div class="acoes">
-          <label class="mes">De <input type="month" id="dre-de"></label>
-          <label class="mes">até <input type="month" id="dre-ate"></label>
+          <div class="periodos dre-periodos" id="dre-periodos">
+            <button type="button" data-dp="atual">Mês atual</button>
+            <div class="cal-wrap">
+              <button type="button" class="cal-btn" id="dre-btn-mes" aria-haspopup="dialog"><span>Mês</span><small id="dre-rot-mes"></small></button>
+            </div>
+            <div class="cal-wrap">
+              <button type="button" class="cal-btn" id="dre-btn-int" aria-haspopup="dialog">
+                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M7 2h2v2h6V2h2v2h3a1 1 0 0 1 1 1v15a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3V2Zm12 8H5v9h14v-9ZM5 8h14V6H5v2Z"/></svg>
+                <span>Personalizado</span><small id="dre-rot-int"></small></button>
+              <div class="cal-pop mes-pop hidden" id="dre-pop" role="dialog" aria-label="Escolher meses">
+                <div class="mes-topo">
+                  <button type="button" class="cal-nav" id="dre-ano-ant" aria-label="Ano anterior">‹</button>
+                  <b id="dre-ano"></b>
+                  <button type="button" class="cal-nav" id="dre-ano-prox" aria-label="Próximo ano">›</button>
+                </div>
+                <div class="mes-grade" id="dre-meses"></div>
+                <div class="cal-rodape">
+                  <span id="dre-sel"></span>
+                  <div class="cal-acoes"><button type="button" class="sec" id="dre-cancelar">Cancelar</button><button type="button" id="dre-aplicar">Aplicar</button></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <input type="hidden" id="dre-de"><input type="hidden" id="dre-ate">
           <button id="dre-csv" class="sec">Exportar CSV</button>
         </div>
       </div>

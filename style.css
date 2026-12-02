@@ -299,3 +299,21 @@ button.perigo { color: var(--rosa); border-color: rgba(255,92,138,.35); }
 .tabela.dre tr.det.cat-sai td:first-child { color: var(--suave); border-left-color: rgba(255,92,138,.3); }
 .tabela.dre tr.det.cat-sai td.num:not(.estim) { color: #c9849a; }
 .tabela.dre .rateio { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--borda); color: var(--suave); margin-left: 6px; font-weight: 500; }
+
+/* DRE: seletor de período por mês */
+.dre-periodos { gap: 6px; }
+.dre-periodos .cal-wrap { position: relative; }
+.mes-pop { width: 320px; left: auto; right: 0; }
+.mes-topo { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.mes-topo b { font-size: 14px; color: var(--texto); }
+.periodos .mes-grade button, .mes-grade button { background: transparent; border: 1px solid var(--borda); color: var(--texto); height: 38px; padding: 0; border-radius: 9px; font-size: 13px; font-weight: 500; text-transform: capitalize; }
+.mes-grade { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.mes-grade button:hover:not(:disabled) { border-color: var(--ciano); background: rgba(34,227,245,.08); }
+.mes-grade button:disabled { color: #3a4560; border-color: rgba(120,160,255,.06); cursor: default; }
+.mes-grade button.atual { box-shadow: inset 0 0 0 1px rgba(34,227,245,.5); }
+.mes-grade button.entre { background: rgba(34,227,245,.12); border-color: rgba(34,227,245,.25); }
+.periodos .mes-grade button.ini, .periodos .mes-grade button.fim, .mes-grade button.ini, .mes-grade button.fim { background: var(--ciano); border-color: var(--ciano); color: #02121a; font-weight: 700; }
+.periodos .dre-periodos #dre-aplicar, .dre-periodos #dre-aplicar { background: var(--ciano); color: #02121a; border-color: var(--ciano); font-weight: 600; }
+.dre-periodos #dre-aplicar:disabled { opacity: .45; cursor: default; }
+@media (max-width: 640px) { .mes-pop { position: fixed; left: 16px; right: 16px; top: 140px; width: auto; } }
+.barra-dre { position: relative; z-index: 30; }
