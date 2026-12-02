@@ -118,7 +118,8 @@
 
   <!-- MARGEM POR VENDA -->
   <main class="conteudo hidden" id="aba-margem">
-    <div class="aviso-fixo">⚠️ Tarifa, rebate, frete do vendedor e cupom entram quando a API do Mercado Livre for conectada. Até lá, a margem mostrada é <b>antes desses custos</b>.</div>
+    <div class="canais-filtro" id="mf-canais" role="tablist" aria-label="Filtrar por canal"></div>
+    <div class="aviso-fixo hidden" id="m-aviso"></div>
     <div class="kpis">
       <div class="card kpi"><span class="rot">Faturamento</span><b id="m-fat">—</b><small id="m-itens"></small></div>
       <div class="card kpi destaque"><span class="rot">Margem R$</span><b id="m-mar">—</b><small id="m-pct"></small></div>
@@ -131,7 +132,6 @@
         <h2>Uma linha por item vendido</h2>
         <div class="acoes">
           <input id="mf-busca" placeholder="SKU, produto ou pedido…">
-          <select id="mf-canal"><option value="">Todos os canais</option></select>
           <select id="mf-uf"><option value="">Todas as UFs</option></select>
           <label class="check"><input type="checkbox" id="mf-neg"> só margem negativa</label>
           <button id="m-csv" class="sec">Exportar CSV</button>

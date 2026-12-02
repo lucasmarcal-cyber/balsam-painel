@@ -366,7 +366,7 @@ $("btn-csv").addEventListener("click", () => {
 });
 
 /* ---------- margem por venda ---------- */
-let MARGEM = [];
+let MARGEM = [], CANAL_MARGEM = ""; // "" = todos os canais (padrão)
 const n2 = (v) => (v == null ? null : Number(v));
 const brlOu = (v) => (v == null ? '<span class="pend">—</span>' : brl(v));
 const pctFmt = (v) => (v == null ? "—" : (v * 100).toFixed(1).replace(".", ",") + "%");
@@ -384,25 +384,44 @@ async function carregarMargem() {
     todos = todos.concat(data); if (data.length < 1000 || todos.length >= 20000) break; de += 1000;
   }
   MARGEM = todos;
-  const canais = [...new Set(todos.map((r) => r.canal))].sort(), ufs = [...new Set(todos.map((r) => r.uf))].sort();
+  const ufs = [...new Set(todos.map((r) => r.uf))].sort();
   const keep = (sel, arr, rot) => { const v = $(sel).value; $(sel).innerHTML = `<option value="">${rot}</option>` + arr.map((x) => `<option ${x === v ? "selected" : ""}>${esc(x)}</option>`).join(""); };
-  keep("mf-canal", canais, "Todos os canais"); keep("mf-uf", ufs, "Todas as UFs");
+  keep("mf-uf", ufs, "Todas as UFs");
+  renderCanaisMargem();
   renderMargem();
 }
 
+function renderCanaisMargem() {
+  const tot = {};
+  MARGEM.forEach((r) => { const t = (tot[r.canal] ||= { fat: 0, n: 0 }); t.fat += Number(r.faturamento) || 0; t.n++; });
+  const canais = Object.keys(tot).sort((a, b) => tot[b].fat - tot[a].fat);
+  if (CANAL_MARGEM && !tot[CANAL_MARGEM]) CANAL_MARGEM = ""; // canal sem vendas no período: volta para todos
+  const fatTodos = canais.reduce((s, c) => s + tot[c].fat, 0);
+  const botao = (valor, nome, t) => `<button data-canal="${esc(valor)}" class="${CANAL_MARGEM === valor ? "ativo" : ""}" role="tab" aria-selected="${CANAL_MARGEM === valor}">
+      <b>${esc(nome)}</b><small>${brl(t.fat)} · ${int(t.n)} itens</small></button>`;
+  $("mf-canais").innerHTML = botao("", "Todos os canais", { fat: fatTodos, n: MARGEM.length }) + canais.map((c) => botao(c, c, tot[c])).join("");
+  $("mf-canais").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+    CANAL_MARGEM = b.dataset.canal;
+    renderCanaisMargem(); renderMargem();
+  }));
+}
+
 function filtrosMargem() {
-  const q = $("mf-busca").value.trim().toLowerCase(), c = $("mf-canal").value, u = $("mf-uf").value, neg = $("mf-neg").checked;
+  const q = $("mf-busca").value.trim().toLowerCase(), c = CANAL_MARGEM, u = $("mf-uf").value, neg = $("mf-neg").checked;
   return MARGEM.filter((r) => (!c || r.canal === c) && (!u || r.uf === u) && (!neg || Number(r.margem) < 0) &&
     (!q || [r.sku, r.descricao, r.numero_ecommerce].some((x) => String(x ?? "").toLowerCase().includes(q))));
 }
 
 function renderMargem() {
   const L = filtrosMargem();
+  const pend = L.filter((r) => r.pendente_canal), canaisPend = [...new Set(pend.map((r) => r.canal))];
+  $("m-aviso").innerHTML = pend.length ? `⚠️ ${int(pend.length)} itens ainda sem tarifa, frete e cupom do canal (${canaisPend.map(esc).join(", ")}): a integração desses canais ainda não foi feita, então a margem deles aparece <b>antes desses custos</b>.` : "";
+  $("m-aviso").classList.toggle("hidden", !pend.length);
   const soma = (k) => L.reduce((s, r) => s + (Number(r[k]) || 0), 0);
   const fat = soma("faturamento"), mar = soma("margem");
   const neg = L.filter((r) => Number(r.margem) < 0 && !r.sem_custo);
   $("m-fat").textContent = brl(fat); $("m-itens").textContent = `${int(L.length)} itens`;
-  $("m-mar").textContent = brl(mar); $("m-pct").textContent = fat ? pctFmt(mar / fat) + " do faturamento (antes de tarifa e frete)" : "";
+  $("m-mar").textContent = brl(mar); $("m-pct").textContent = fat ? pctFmt(mar / fat) + " do faturamento" + (pend.length ? " (parte antes de tarifa e frete)" : "") : "";
   $("m-imp").textContent = brl(soma("impostos_liq")); $("m-difal").textContent = "DIFAL " + brl(soma("difal"));
   $("m-neg").textContent = int(neg.length); $("m-neg").className = neg.length ? "desce" : "";
   $("m-preju").textContent = neg.length ? "prejuízo somado " + brl(neg.reduce((s, r) => s + Number(r.margem), 0)) : "nenhuma no período";
@@ -449,15 +468,16 @@ function abrirConta(r) {
 }
 $("modal-x").addEventListener("click", () => $("modal").classList.add("hidden"));
 $("modal").addEventListener("click", (e) => { if (e.target.id === "modal") $("modal").classList.add("hidden"); });
-["mf-busca", "mf-canal", "mf-uf", "mf-neg"].forEach((id) => $(id).addEventListener(id === "mf-busca" ? "input" : "change", renderMargem));
+["mf-busca", "mf-uf", "mf-neg"].forEach((id) => $(id).addEventListener(id === "mf-busca" ? "input" : "change", renderMargem));
 $("m-csv").addEventListener("click", () => {
+  const sufixo = CANAL_MARGEM ? "_" + CANAL_MARGEM.normalize("NFD").replace(/[^\w]+/g, "-").toLowerCase() : "";
   const cols = ["data_pedido","canal","logistica","numero_ecommerce","sku","descricao","uf","origem","regime","qtd","faturamento","custo","icms_venda","icms_sp","difal","cred_icms","pis","cofins","cbs","ibs","ipi_deb","ipi_cred","impostos_liq","tarifa","rebate","frete_vendedor","cupom","margem","margem_pct","sem_custo"];
   const csv = [cols.join(";")].concat(filtrosMargem().map((r) => cols.map((k) => {
     let x = r[k] ?? ""; if (k !== "numero_ecommerce" && k !== "sku" && x !== "" && !isNaN(x)) x = String(x).replace(".", ",");
     return `"${String(x).replace(/"/g, '""')}"`; }).join(";"))).join("\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
-  a.download = `margem_${$("de").value}_${$("ate").value}.csv`; a.click();
+  a.download = `margem${sufixo}_${$("de").value}_${$("ate").value}.csv`; a.click();
 });
 
 /* ---------- utilitários de número (aceita 1.234,56 · 1234,56 · 1234.56) ---------- */
