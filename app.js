@@ -480,10 +480,13 @@ function filtrosMargem() {
 function renderMargem() {
   const L = filtrosMargem();
   const pend = L.filter((r) => r.pendente_canal), canaisPend = [...new Set(pend.map((r) => r.canal))];
-  const integrado = (c) => /amazon/i.test(c);
-  const pendAmz = pend.filter((r) => integrado(r.canal)).length, semInt = canaisPend.filter((c) => !integrado(c));
+  const ehAmz = (c) => /amazon/i.test(c), ehMl = (c) => /mercado livre|^ml_/i.test(c);
+  const integrado = (c) => ehAmz(c) || ehMl(c);
+  const pendAmz = pend.filter((r) => ehAmz(r.canal)).length, pendMl = pend.filter((r) => ehMl(r.canal)).length;
+  const semInt = canaisPend.filter((c) => !integrado(c));
   const partes = [];
-  if (semInt.length) partes.push(`${int(pend.length - pendAmz)} itens de ${semInt.map(esc).join(", ")} ainda sem tarifa, frete e cupom: a integração desses canais ainda não foi feita, então a margem deles aparece <b>antes desses custos</b>.`);
+  if (semInt.length) partes.push(`${int(pend.length - pendAmz - pendMl)} itens de ${semInt.map(esc).join(", ")} ainda sem tarifa, frete e cupom: a integração desses canais ainda não foi feita, então a margem deles aparece <b>antes desses custos</b>.`);
+  if (pendMl) partes.push(`${int(pendMl)} itens do Mercado Livre aguardando dados do ML (tarifa, frete, cupom ou rebate): entram sozinhos, o rebate em até 2 dias. Enquanto isso, a margem desses itens aparece <b>antes dos custos que ainda faltam</b>.`);
   if (pendAmz) partes.push(`${int(pendAmz)} itens da Amazon aguardando liquidação: as taxas entram sozinhas quando a Amazon liquidar a venda (normalmente em poucos dias).`);
   $("m-aviso").innerHTML = partes.length ? "⚠️ " + partes.join("<br>") : "";
   $("m-aviso").classList.toggle("hidden", !pend.length);
