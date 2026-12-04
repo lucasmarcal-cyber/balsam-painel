@@ -59,7 +59,10 @@
       <button data-aba="margem">Margem por venda</button>
       <button data-aba="dre">DRE</button>
       <button data-aba="repasses">Repasses Amazon</button>
-      <button data-aba="ml">Mercado Livre</button>
+      <button data-aba="canal" data-canal="Mercado Livre">Mercado Livre</button>
+      <button data-aba="canal" data-canal="Amazon">Amazon</button>
+      <button data-aba="canal" data-canal="Shopee">Shopee</button>
+      <button data-aba="canal" data-canal="TikTok Shop">TikTok</button>
       <button data-aba="difal">DIFAL</button>
       <button data-aba="lanc">Lançamentos</button>
       <button data-aba="custos">Custos</button>
@@ -262,32 +265,74 @@
 
 
 
-  <!-- MERCADO LIVRE -->
-  <main class="conteudo hidden" id="aba-ml">
-    <div class="kpis">
-      <div class="card kpi"><span class="rot">Unidades no Full</span><b id="ml-disp">—</b><small id="ml-disp-s"></small></div>
-      <div class="card kpi"><span class="rot">Indisponíveis no Full</span><b id="ml-indisp">—</b><small id="ml-indisp-s">avaria, extravio, em devolução…</small></div>
-      <div class="card kpi"><span class="rot">Cobertura até 15 dias</span><b id="ml-ruptura">—</b><small>SKUs com risco de faltar</small></div>
-      <div class="card kpi destaque"><span class="rot">Reclamações no período</span><b id="ml-claims">—</b><small id="ml-claims-s"></small></div>
-    </div>
-    <div class="card">
+  <!-- CANAL (Mercado Livre, Amazon, Shopee, TikTok) -->
+  <main class="conteudo hidden" id="aba-canal">
+    <div class="card canal-topo">
       <div class="linha-titulo">
-        <h2>Estoque no Full</h2>
-        <div class="acoes"><input id="ml-busca" placeholder="Buscar SKU ou produto…"><button id="ml-csv" class="sec">Exportar CSV</button></div>
+        <h2 id="cn-titulo">Canal</h2>
+        <div class="integracoes" id="cn-integ"></div>
       </div>
-      <p class="nota" id="ml-est-nota">Estoque no centro de distribuição do Mercado Livre, por SKU. Venda/dia = vendas Full dos últimos 30 dias. Indisponível = unidades no Full que não podem ser vendidas (o detalhe mostra o motivo).</p>
-      <div class="rolagem alta"><table class="tabela" id="t-ml-est"></table></div>
+      <nav class="subabas" id="cn-subabas" role="tablist"></nav>
     </div>
-    <div class="card">
-      <h2>Reclamações e devoluções</h2>
-      <p class="nota" id="ml-cl-nota">Reclamações, mediações e devoluções abertas pelos compradores, pela data de abertura (use a barra de período no topo).</p>
-      <div class="rolagem alta"><table class="tabela" id="t-ml-claims"></table></div>
-    </div>
-    <div class="card hidden" id="box-ml-div">
-      <h2>Cancelados no ML que seguem como venda no Tiny</h2>
-      <p class="nota">Pedidos cancelados no Mercado Livre (inclusive depois do envio) que no Tiny não estão cancelados. Eles contam como venda na margem e na DRE até a nota ser cancelada ou devolvida no Tiny.</p>
-      <div class="rolagem baixa"><table class="tabela" id="t-ml-div"></table></div>
-    </div>
+    <div class="aviso-fixo" id="cn-aviso"></div>
+
+    <section class="cn-sec" data-sec="geral">
+      <div class="kpis kpis-5" id="cn-kpis"></div>
+      <div class="grid-2 cn-grid">
+        <div class="card"><h2>Faturamento — últimos 30 dias</h2><div class="grafico"><canvas id="g-cn"></canvas></div></div>
+        <div class="card"><h2>Ações de hoje</h2><div id="cn-acoes-resumo" class="acoes-lista"></div></div>
+      </div>
+      <div class="grid-2 cn-grid">
+        <div class="card"><h2>Mais vendidos no período</h2><div class="rolagem"><table class="tabela" id="t-cn-top"></table></div></div>
+        <div class="card"><h2>Margem negativa no período</h2><div class="rolagem"><table class="tabela" id="t-cn-neg"></table></div></div>
+      </div>
+    </section>
+
+    <section class="cn-sec hidden" data-sec="acoes">
+      <div class="card"><h2>Ações do dia</h2><p class="nota">O que precisa de você hoje neste canal, do mais urgente para o menos urgente.</p><div id="cn-acoes" class="acoes-lista"></div></div>
+    </section>
+
+    <section class="cn-sec hidden" data-sec="estoque">
+      <div class="card" id="cn-est-canal">
+        <div class="linha-titulo"><h2 id="cn-est-titulo">Estoque no canal</h2>
+          <div class="acoes"><input id="cn-busca" placeholder="Buscar SKU ou produto…"><button id="cn-csv" class="sec">Exportar CSV</button></div></div>
+        <p class="nota" id="cn-est-nota"></p>
+        <div class="rolagem alta"><table class="tabela" id="t-cn-est"></table></div>
+      </div>
+      <div class="card">
+        <h2>Estoque próprio (Tiny) dos SKUs vendidos neste canal</h2>
+        <p class="nota">Saldo no seu depósito; venda/dia = vendas deste canal nos últimos 30 dias.</p>
+        <div class="rolagem alta"><table class="tabela" id="t-cn-tiny"></table></div>
+      </div>
+    </section>
+
+    <section class="cn-sec hidden" data-sec="devolucoes">
+      <div class="card"><h2 id="cn-dev-titulo">Devoluções e reclamações</h2><p class="nota" id="cn-dev-nota"></p>
+        <div class="chips" id="cn-dev-status"></div>
+        <div class="rolagem alta"><table class="tabela" id="t-cn-dev"></table></div></div>
+      <div class="card hidden" id="box-cn-div">
+        <h2>Cancelados no ML que seguem como venda no Tiny</h2>
+        <p class="nota">Pedidos cancelados no Mercado Livre (inclusive depois do envio) que no Tiny não estão cancelados. Eles contam como venda na margem e na DRE até a nota ser cancelada ou devolvida no Tiny.</p>
+        <div class="rolagem baixa"><table class="tabela" id="t-cn-div"></table></div>
+      </div>
+    </section>
+
+    <section class="cn-sec hidden" data-sec="perguntas">
+      <div class="card"><h2>Perguntas sem resposta</h2><p class="nota" id="cn-perg-nota"></p>
+        <div class="rolagem alta"><table class="tabela" id="t-cn-perg"></table></div></div>
+    </section>
+
+    <section class="cn-sec hidden" data-sec="qualidade">
+      <div class="kpis" id="cn-q-kpis"></div>
+      <div class="grid-2 cn-grid">
+        <div class="card"><h2>Indisponível no Full por motivo</h2><div class="rolagem"><table class="tabela" id="t-cn-q-mot"></table></div></div>
+        <div class="card"><h2>Risco de faltar (cobertura até 15 dias)</h2><div class="rolagem"><table class="tabela" id="t-cn-q-rup"></table></div></div>
+      </div>
+      <div class="grid-2 cn-grid">
+        <div class="card"><h2>Parados no Full (sem venda em 30 dias)</h2><p class="nota">Ocupam espaço e pagam armazenagem.</p><div class="rolagem"><table class="tabela" id="t-cn-q-par"></table></div></div>
+        <div class="card"><h2>Excesso (cobertura acima de 90 dias)</h2><p class="nota">Estoque para mais de 3 meses: risco de armazenagem prolongada.</p><div class="rolagem"><table class="tabela" id="t-cn-q-exc"></table></div></div>
+      </div>
+    </section>
   </main>
 
   <!-- DIFAL -->
