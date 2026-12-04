@@ -373,3 +373,6 @@ button.perigo { color: var(--rosa); border-color: rgba(255,92,138,.35); }
 .mini-link { color: var(--ciano); font-size: 12px; white-space: nowrap; text-decoration: none; }
 #aba-canal .kpis-5 { grid-template-columns: repeat(5, 1fr); }
 @media (max-width: 900px) { #aba-canal .kpis-5 { grid-template-columns: repeat(2, 1fr); } .subabas { overflow-x: auto; flex-wrap: nowrap; } .subabas button { white-space: nowrap; } }
+.aviso-fixo.conectar { color: var(--texto); border-color: rgba(34,227,245,.35); background: rgba(34,227,245,.06); display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.aviso-fixo.conectar.hidden { display: none; }
+.botao-link { margin-left: auto; padding: 7px 14px; border-radius: 8px; font-weight: 600; color: #02121a; background: var(--ciano); text-decoration: none; }

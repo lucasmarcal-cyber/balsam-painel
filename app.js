@@ -8,6 +8,14 @@ const VEIO_RECUPERAR = /type=recovery/.test(location.hash);
     history.replaceState(null, "", location.pathname);
   }
 })();
+// Volta da autorização da Shopee: ?state=balsam_shopee&code=...&shop_id=...
+(() => {
+  const q = new URLSearchParams(location.search);
+  if (q.get("state") === "balsam_shopee" && q.get("code")) {
+    try { sessionStorage.setItem("shopee_retorno", JSON.stringify({ code: q.get("code"), shop_id: q.get("shop_id") })); } catch (e) {}
+    history.replaceState(null, "", location.pathname);
+  }
+})();
 const ERRO_LINK = /error_code=otp_expired|error=access_denied/.test(location.hash);
 const sb = window.supabase.createClient(window.BALSAM.SUPABASE_URL, window.BALSAM.SUPABASE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -108,7 +116,8 @@ async function abrirPainel() {
   $("tela-painel").classList.remove("hidden");
   window.EH_ADMIN = perfil.papel === "admin";
   document.body.classList.toggle("leitura", !window.EH_ADMIN);
-  if (!(await processarRetornoAds())) {
+  if (await processarRetornoShopee()) { /* abriu a aba Shopee */ }
+  else if (!(await processarRetornoAds())) {
     trocarAba("painel");
     definirPeriodo("30");
   }
@@ -537,7 +546,7 @@ const CANAIS = {
     subs: ["geral", "acoes", "estoque", "devolucoes", "perguntas"] },
   Shopee: { curto: "shopee", integ: { Pedidos: "parcial", Taxas: "espera", Estoque: "parcial", Devoluções: "espera", Perguntas: "espera" },
     subs: ["geral", "acoes", "estoque", "devolucoes", "perguntas"],
-    aviso: "Integração com a Shopee em andamento (análise do app até 06/12). Pedidos e estoque vêm do Tiny; a margem ainda não desconta comissão, frete e cupons da Shopee, por isso aparece alta." },
+    aviso: "Integração com a Shopee em andamento: app \"Balsam\" criado, aguardando a aprovação da Shopee (Go-Live). Pedidos e estoque vêm do Tiny; a margem ainda não desconta comissão, frete e cupons da Shopee, por isso aparece alta." },
   "TikTok Shop": { curto: "tiktok", integ: { Pedidos: "parcial", Taxas: "espera", Estoque: "parcial", Devoluções: "espera", Perguntas: "espera" },
     subs: ["geral", "acoes", "estoque", "devolucoes", "perguntas"],
     aviso: "Integração com o TikTok Shop em andamento (aguardando o gerente de contas e o app no Partner Center). Pedidos e estoque vêm do Tiny; a margem ainda não desconta as taxas do TikTok, por isso aparece alta." },
@@ -575,6 +584,7 @@ async function carregarCanal() {
   $("cn-aviso").textContent = cfg.aviso || ""; $("cn-aviso").classList.toggle("hidden", !cfg.aviso);
   $("cn-subabas").innerHTML = cfg.subs.map((s) => `<button data-sub="${s}" role="tab"><span>${SUB_NOME[s]}</span><b class="contador hidden" data-cont="${s}"></b></button>`).join("");
   $("cn-subabas").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => cnTrocarSub(b.dataset.sub)));
+  statusShopee();
   if (!cfg.subs.includes(cnSub())) CN.sub[CN.canal] = "geral";
   cnTrocarSub(cnSub());
   $("cn-kpis").innerHTML = `<div class="card kpi"><span class="rot">Carregando…</span><b>—</b></div>`;
@@ -825,6 +835,34 @@ $("cn-csv").addEventListener("click", () => {
   a.href = URL.createObjectURL(new Blob(["﻿" + linhas.join("\n")], { type: "text/csv;charset=utf-8" }));
   a.download = `estoque_${CANAIS[CN.canal].curto}.csv`; a.click();
 });
+
+/* ---------- Shopee: conexão da loja ---------- */
+async function processarRetornoShopee() {
+  let ret = null;
+  try { ret = JSON.parse(sessionStorage.getItem("shopee_retorno") || "null"); sessionStorage.removeItem("shopee_retorno"); } catch (e) {}
+  if (!ret) return false;
+  definirPeriodo("30"); trocarAba("canal", "Shopee");
+  if (!window.EH_ADMIN) { aviso("Só o administrador pode conectar a Shopee."); return true; }
+  const { error } = await sb.rpc("shopee_receber_codigo", { p_code: ret.code, p_shop_id: String(ret.shop_id || "") });
+  aviso(error ? "Não foi possível registrar a autorização da Shopee: " + error.message
+              : "✔ Loja da Shopee autorizada. Em alguns minutos o sistema conecta e começa a trazer pedidos, taxas e devoluções desde setembro.");
+  return true;
+}
+async function statusShopee() {
+  const box = $("cn-conectar");
+  if (CN.canal !== "Shopee" || !window.EH_ADMIN) return box.classList.add("hidden");
+  const { data } = await sb.rpc("shopee_link_autorizacao", { p_redirect: location.origin + "/" });
+  if (!data) return box.classList.add("hidden");
+  box.classList.remove("hidden");
+  if (data.status === "sem_app") {
+    box.innerHTML = `<b>Shopee:</b> aguardando a aprovação do app "Balsam" (Go-Live). Depois, cadastre o Partner ID e a Partner Key de produção na tabela tokens (servico shopee).`;
+  } else if (data.status === "desconectado") {
+    box.innerHTML = `<b>Shopee:</b> app pronto. Clique para autorizar a loja (entre com a conta da loja e confirme). ${data.erro ? `<br><small>Última tentativa: ${esc(data.erro)}</small>` : ""}
+      <a class="botao-link" href="${esc(data.url)}">Conectar Shopee</a>`;
+  } else {
+    box.innerHTML = `<b>Shopee conectada</b> (loja ${esc(data.shop_id || "")}). <a class="mini-link" href="${esc(data.url)}">reautorizar</a>`;
+  }
+}
 
 /* ---------- DIFAL ---------- */
 let DIFAL = null, DF_CANAL = "";
