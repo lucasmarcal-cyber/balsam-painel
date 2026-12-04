@@ -548,7 +548,7 @@ const CANAIS = {
     subs: ["geral", "acoes", "estoque", "devolucoes", "perguntas"] },
   Shopee: { curto: "shopee", integ: { Pedidos: "parcial", Taxas: "espera", Estoque: "parcial", Devoluções: "espera", Perguntas: "espera" },
     subs: ["geral", "acoes", "estoque", "devolucoes", "perguntas"],
-    aviso: "Integração com a Shopee em andamento: app \"Balsam\" criado, aguardando a aprovação da Shopee (Go-Live). Pedidos e estoque vêm do Tiny; a margem ainda não desconta comissão, frete e cupons da Shopee, por isso aparece alta." },
+    aviso: "Integração com a Shopee em andamento: pedido de Go-Live do app \"Balsam\" enviado em 04/12 e em análise (resposta por e-mail em até 24 h). Pedidos e estoque vêm do Tiny; a margem ainda não desconta comissão, frete e cupons da Shopee, por isso aparece alta." },
   "TikTok Shop": { curto: "tiktok", integ: { Pedidos: "parcial", Taxas: "espera", Estoque: "parcial", Devoluções: "espera", Perguntas: "espera" },
     subs: ["geral", "acoes", "estoque", "devolucoes", "perguntas"],
     aviso: "Integração com o TikTok Shop em andamento (aguardando o gerente de contas e o app no Partner Center). Pedidos e estoque vêm do Tiny; a margem ainda não desconta as taxas do TikTok, por isso aparece alta." },
@@ -628,6 +628,12 @@ function cnAcoes() {
     const R = d.reembolsos || [];
     if (R.length) add("n", `${int(R.length)} reembolso${R.length > 1 ? "s" : ""} no período`, brl(R.reduce((s, r) => s + Number(r.receita || 0), 0)) + " estornados", "devolucoes");
   }
+  if (CN.canal === "Shopee") {
+    const R = d.acoes_shopee || [], agora = Date.now();
+    const vencendo = R.filter((r) => r.prazo && new Date(r.prazo) - agora < 24 * 3600e3).length;
+    if (R.length) add(vencendo ? "r" : "a", `${int(R.length)} ${R.length > 1 ? "devoluções abertas" : "devolução aberta"} na Shopee`,
+      vencendo ? `${int(vencendo)} com prazo vencendo em até 24 h` : "responda dentro do prazo da Shopee", "devolucoes");
+  }
   const T = (d.estoque_tiny || []).filter((e) => e.cobertura_dias != null && e.cobertura_dias <= 7 && Number(e.venda_dia) > 0);
   if (T.length && CN.canal !== "Mercado Livre" && CN.canal !== "Amazon")
     add("r", `${int(T.length)} SKU${T.length > 1 ? "s" : ""} acabando no estoque próprio (até 7 dias)`, T.slice(0, 4).map((e) => e.sku).join(", ") + (T.length > 4 ? "…" : ""), "estoque");
@@ -678,6 +684,7 @@ function renderCanal() {
     cont("perguntas", (d.perguntas || []).length, (d.perguntas || []).some((p) => p.horas >= 24));
     cont("devolucoes", (d.acoes || []).length, (d.acoes || []).some((r) => r.prazo && new Date(r.prazo) - Date.now() < 24 * 3600e3));
   }
+  if (CN.canal === "Shopee") cont("devolucoes", (d.acoes_shopee || []).length, (d.acoes_shopee || []).some((r) => r.prazo && new Date(r.prazo) - Date.now() < 24 * 3600e3));
 }
 
 function cnGrafico() {
@@ -771,6 +778,24 @@ function renderCnDev() {
       (R.length ? R.map((r) => `<tr><td>${dataBr(r.data)}</td><td class="sku">${esc(r.pedido || "")}</td><td class="sku">${esc(r.sku || "")}</td>
         <td class="num">${r.qtd != null ? int(Math.abs(r.qtd)) : "—"}</td><td class="num">${brl(Math.abs(r.receita || 0))}</td><td class="num">${brl(r.liquido)}</td></tr>`).join("")
         : `<tr><td colspan="6">Nenhum reembolso no período.</td></tr>`);
+  } else if (CN.canal === "Shopee" && d.shopee?.conectado) {
+    const S = d.shopee, L = S.devolucoes || [];
+    const ROT_SHP = { REQUESTED: "pedida pelo comprador", PROCESSING: "em andamento", JUDGING: "em análise da Shopee", SELLER_DISPUTE: "contestada por você",
+      ACCEPTED: "aceita", CANCELLED: "cancelada", CLOSED: "encerrada" };
+    const MOT_SHP = { NOT_RECEIPT: "não recebeu", WRONG_ITEM: "item errado", ITEM_WRONGDAMAGED: "errado/avariado", ITEM_DAMAGED: "avariado", DAMAGED: "avariado",
+      PHYSICAL_DMG: "avaria física", FUNCTIONAL_DMG: "não funciona", DIFFERENT_DESCRIPTION: "diferente do anúncio", DIFF_DESC: "diferente do anúncio",
+      ITEM_MISSING: "faltando item", INCOMPLETE: "incompleto", ITEM_FAKE: "falsificado", EXPECTATION_FAILED: "não atendeu à expectativa",
+      CHANGE_MIND: "desistiu", MUTUAL_AGREE: "acordo com o vendedor", USED: "usado", OTHER: "outro", NONE: "—" };
+    $("cn-dev-titulo").textContent = "Devoluções e reembolsos da Shopee";
+    $("cn-dev-nota").textContent = "Primeiro as abertas (com o prazo da Shopee para responder); depois as do período da barra no topo." + (S.atualizado ? ` Atualizado em ${dataHoraBr(S.atualizado)}.` : "");
+    $("cn-dev-status").innerHTML = Object.entries(S.status || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<span class="chip">${esc(ROT_SHP[k] || k)} <b>${int(v)}</b></span>`).join("");
+    const prazoTxt = (p) => { if (!p) return "—"; const h = (new Date(p) - Date.now()) / 3600e3;
+      return `<span class="selo ${h < 24 ? "r" : h < 72 ? "a" : "v"}">${h < 0 ? "vencido" : h < 48 ? `${Math.max(0, Math.round(h))} h` : `${Math.round(h / 24)} dias`}</span><br><small>${dataHoraBr(p)}</small>`; };
+    $("t-cn-dev").innerHTML = `<tr><th>Aberta em</th><th>Pedido Shopee</th><th>Motivo</th><th>Itens</th><th class="num">Reembolso</th><th>Situação</th><th class="num">Prazo</th></tr>` +
+      (L.length ? L.map((x) => `<tr${x.aberta ? ' class="destaque-linha"' : ""}><td>${dataBr(x.criado_em)}</td><td class="sku">${esc(x.order_sn || "")}${x.numero_tiny ? `<small>Tiny nº ${esc(x.numero_tiny)}</small>` : ""}</td>
+        <td>${esc(MOT_SHP[x.motivo] || x.motivo || "")}${x.texto ? `<small>${esc(String(x.texto).slice(0, 120))}</small>` : ""}</td><td class="prod">${esc(x.itens || "")}</td>
+        <td class="num">${x.valor != null ? brl(x.valor) : "—"}</td><td>${x.aberta ? '<span class="selo a">aberta</span>' : '<span class="selo n">encerrada</span>'}<br><small>${esc(ROT_SHP[x.status] || x.status || "")}</small></td>
+        <td class="num">${x.aberta ? prazoTxt(x.prazo) : "—"}</td></tr>`).join("") : `<tr><td colspan="7">Nenhuma devolução no período.</td></tr>`);
   } else {
     $("cn-dev-titulo").textContent = "Devoluções e reclamações";
     $("cn-dev-nota").textContent = "";
@@ -857,9 +882,21 @@ async function statusShopee() {
   if (!data) return box.classList.add("hidden");
   box.classList.remove("hidden");
   if (data.status === "sem_app") {
-    box.innerHTML = `<b>Shopee:</b> aguardando a aprovação do app "Balsam" (Go-Live). Depois, cadastre o Partner ID e a Partner Key de produção na tabela tokens (servico shopee).`;
+    box.innerHTML = `<div class="shp-passo1"><span><b>Shopee — passo 1 de 2:</b> quando a Shopee aprovar o app "Balsam" (chega por e-mail), abra o app no Open Platform, copie o <b>Live Partner_id</b> e a <b>Live API Partner Key</b> e cole aqui. Depois aparece o botão "Conectar Shopee".</span>
+      <div class="shp-cred"><input id="shp-pid" inputmode="numeric" placeholder="Live Partner_id (só números)" autocomplete="off">
+      <input id="shp-key" type="password" placeholder="Live API Partner Key" autocomplete="off">
+      <button id="shp-salvar">Salvar</button></div><small id="shp-msg"></small></div>`;
+    $("shp-salvar").addEventListener("click", async () => {
+      const pid = $("shp-pid").value.trim(), key = $("shp-key").value.trim();
+      if (!pid || !key) return ($("shp-msg").textContent = "Preencha os dois campos.");
+      $("shp-salvar").disabled = true; $("shp-msg").textContent = "Salvando…";
+      const { error } = await sb.rpc("shopee_salvar_credenciais", { p_partner_id: pid, p_partner_key: key });
+      $("shp-salvar").disabled = false;
+      if (error) return ($("shp-msg").textContent = error.message);
+      statusShopee();
+    });
   } else if (data.status === "desconectado") {
-    box.innerHTML = `<b>Shopee:</b> app pronto. Clique para autorizar a loja (entre com a conta da loja e confirme). ${data.erro ? `<br><small>Última tentativa: ${esc(data.erro)}</small>` : ""}
+    box.innerHTML = `<b>Shopee — passo 2 de 2:</b> credenciais salvas. Clique para autorizar a loja (entre com a conta da loja e confirme). ${data.erro ? `<br><small>Última tentativa: ${esc(data.erro)}</small>` : ""}
       <a class="botao-link" href="${esc(data.url)}">Conectar Shopee</a>`;
   } else {
     box.innerHTML = `<b>Shopee conectada</b> (loja ${esc(data.shop_id || "")}). <a class="mini-link" href="${esc(data.url)}">reautorizar</a>`;
