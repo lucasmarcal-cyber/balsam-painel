@@ -530,11 +530,26 @@ let DIFAL = null, DF_CANAL = "";
 const mesCurto = (m) => new Date(m + "T12:00").toLocaleDateString("pt-BR", { month: "short", year: "2-digit" }).replace(". de ", "/").replace(".", "");
 function dfInit() {
   if ($("df-de").value) return;
-  const h = new Date(), ini = new Date(h.getFullYear(), h.getMonth() - 3, 1);
-  $("df-de").value = iso(ini).slice(0, 7); $("df-ate").value = iso(h).slice(0, 7);
-  if ($("df-de").value < "2026-09") $("df-de").value = "2026-09";
-  ["df-de", "df-ate"].forEach((id) => $(id).addEventListener("change", carregarDifal));
+  const atual = iso(new Date()).slice(0, 7), seis = somaMes(atual, -5);
+  definirPeriodoDf(seis < "2026-09" ? "2026-09" : seis, atual, "int", false);
 }
+// mesma estrutura de período da DRE: "atual" · "mes" · "int"
+function definirPeriodoDf(de, ate, modo, recarregar = true) {
+  if (de > ate) [de, ate] = [ate, de];
+  $("df-de").value = de; $("df-ate").value = ate;
+  const rot = (m) => mesRot(m + "-01");
+  $("df-periodos").querySelector('[data-dp="atual"]').classList.toggle("ativo", modo === "atual");
+  $("df-btn-mes").classList.toggle("ativo", modo === "mes");
+  $("df-btn-int").classList.toggle("ativo", modo === "int");
+  $("df-rot-mes").textContent = modo === "mes" ? rot(de) : "";
+  $("df-rot-int").textContent = modo === "int" ? (de === ate ? rot(de) : rot(de) + " – " + rot(ate)) : "";
+  if (recarregar) carregarDifal();
+}
+$("df-periodos").querySelector('[data-dp="atual"]').addEventListener("click", () => {
+  fecharMeses(); const m = iso(new Date()).slice(0, 7); definirPeriodoDf(m, m, "atual");
+});
+$("df-btn-mes").addEventListener("click", (e) => { e.stopPropagation(); abrirMeses("mes", $("df-btn-mes"), "df"); });
+$("df-btn-int").addEventListener("click", (e) => { e.stopPropagation(); abrirMeses("int", $("df-btn-int"), "df"); });
 async function carregarDifal() {
   dfInit();
   const de = $("df-de").value + "-01";
@@ -806,13 +821,14 @@ function definirPeriodoDre(de, ate, modo, recarregar = true) {
 }
 
 /* seletor de meses (um mês ou intervalo) */
-const MP = { modo: "mes", ano: 0, ini: null, fim: null, botao: null };
-function abrirMeses(modo, botao) {
+const MP = { modo: "mes", ano: 0, ini: null, fim: null, botao: null, alvo: "dre" };
+const definirPeriodoAlvo = (de, ate, modo) => (MP.alvo === "df" ? definirPeriodoDf : definirPeriodoDre)(de, ate, modo);
+function abrirMeses(modo, botao, alvo = "dre") {
   const pop = $("dre-pop");
-  if (!pop.classList.contains("hidden") && MP.modo === modo) return fecharMeses();
-  MP.modo = modo; MP.botao = botao;
-  MP.ini = modo === "int" ? $("dre-de").value : null; MP.fim = modo === "int" ? $("dre-ate").value : null;
-  MP.ano = Number(($("dre-ate").value || iso(new Date())).slice(0, 4));
+  if (!pop.classList.contains("hidden") && MP.modo === modo && MP.alvo === alvo) return fecharMeses();
+  MP.modo = modo; MP.botao = botao; MP.alvo = alvo;
+  MP.ini = modo === "int" ? $(alvo + "-de").value : null; MP.fim = modo === "int" ? $(alvo + "-ate").value : null;
+  MP.ano = Number(($(alvo + "-ate").value || iso(new Date())).slice(0, 4));
   botao.parentElement.appendChild(pop); // abre embaixo do botão clicado
   pop.classList.remove("hidden");
   renderMeses();
@@ -841,7 +857,7 @@ function renderMeses() {
   $("dre-meses").querySelectorAll("button[data-m]").forEach((b) => b.addEventListener("click", (e) => {
     e.stopPropagation();
     const m = b.dataset.m;
-    if (umMes) { fecharMeses(); return definirPeriodoDre(m, m, "mes"); }
+    if (umMes) { fecharMeses(); return definirPeriodoAlvo(m, m, "mes"); }
     if (!MP.ini || MP.fim) { MP.ini = m; MP.fim = null; }
     else if (m < MP.ini) { MP.fim = MP.ini; MP.ini = m; }
     else MP.fim = m;
@@ -857,7 +873,7 @@ $("dre-pop").addEventListener("click", (e) => e.stopPropagation());
 $("dre-ano-ant").addEventListener("click", () => { MP.ano--; renderMeses(); });
 $("dre-ano-prox").addEventListener("click", () => { MP.ano++; renderMeses(); });
 $("dre-cancelar").addEventListener("click", fecharMeses);
-$("dre-aplicar").addEventListener("click", () => { if (!MP.ini) return; fecharMeses(); definirPeriodoDre(MP.ini, MP.fim || MP.ini, "int"); });
+$("dre-aplicar").addEventListener("click", () => { if (!MP.ini) return; fecharMeses(); definirPeriodoAlvo(MP.ini, MP.fim || MP.ini, "int"); });
 document.addEventListener("click", () => { if (!$("dre-pop").classList.contains("hidden")) fecharMeses(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") fecharMeses(); });
 

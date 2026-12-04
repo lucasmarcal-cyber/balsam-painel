@@ -266,8 +266,18 @@
       <div class="linha-titulo">
         <h2>DIFAL por estado de destino</h2>
         <div class="acoes">
-          <label class="mes">de <input type="month" id="df-de"></label>
-          <label class="mes">até <input type="month" id="df-ate"></label>
+          <div class="periodos dre-periodos" id="df-periodos">
+            <button type="button" data-dp="atual">Mês atual</button>
+            <div class="cal-wrap">
+              <button type="button" class="cal-btn" id="df-btn-mes" aria-haspopup="dialog"><span>Mês</span><small id="df-rot-mes"></small></button>
+            </div>
+            <div class="cal-wrap">
+              <button type="button" class="cal-btn" id="df-btn-int" aria-haspopup="dialog">
+                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M7 2h2v2h6V2h2v2h3a1 1 0 0 1 1 1v15a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3V2Zm12 8H5v9h14v-9ZM5 8h14V6H5v2Z"/></svg>
+                <span>Personalizado</span><small id="df-rot-int"></small></button>
+            </div>
+          </div>
+          <input type="hidden" id="df-de"><input type="hidden" id="df-ate">
           <button id="df-csv" class="sec">Exportar CSV</button>
         </div>
       </div>
