@@ -597,7 +597,7 @@ function cnAcoes() {
       velhas ? `${int(velhas)} há mais de 24 h — responder primeiro (o tempo de resposta pesa na reputação)` : "responda o quanto antes", "perguntas");
     const R = d.acoes || [], agora = Date.now();
     const vencendo = R.filter((r) => r.prazo && new Date(r.prazo) - agora < 24 * 3600e3).length;
-    if (R.length) add(vencendo ? "r" : "a", `${int(R.length)} reclamação${R.length > 1 ? "ões" : ""} aberta${R.length > 1 ? "s" : ""}`,
+    if (R.length) add(vencendo ? "r" : "a", `${int(R.length)} ${R.length > 1 ? "reclamações abertas" : "reclamação aberta"}`,
       vencendo ? `${int(vencendo)} com prazo vencendo em até 24 h` : "acompanhe os prazos do Mercado Livre", "devolucoes");
     const E = d.ml?.estoque || [];
     const rup = E.filter((e) => e.cobertura_dias != null && e.cobertura_dias <= 7 && Number(e.venda_dia) > 0);
