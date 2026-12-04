@@ -197,6 +197,7 @@ let REQ_ID = 0; // cada carregamento novo invalida as respostas antigas ainda em
 async function carregar() {
   if (window.ABA === "margem") return carregarMargem();
   if (window.ABA === "repasses") return carregarRepasses();
+  if (window.ABA === "ml") return carregarMl();
   const meu = ++REQ_ID;
   const { data, error } = await sb.rpc("painel", { p_de: $("de").value, p_ate: $("ate").value });
   if (meu !== REQ_ID) return;
@@ -300,8 +301,8 @@ function tabelaEstoque(linhas) {
 /* ---------- abas ---------- */
 function trocarAba(aba) {
   document.querySelectorAll("#abas button").forEach((b) => b.classList.toggle("ativo", b.dataset.aba === aba));
-  ["painel", "margem", "dre", "repasses", "difal", "lanc", "custos"].forEach((x) => $("aba-" + x).classList.toggle("hidden", x !== aba));
-  $("periodos").classList.toggle("hidden", !["painel", "margem", "repasses"].includes(aba));
+  ["painel", "margem", "dre", "repasses", "ml", "difal", "lanc", "custos"].forEach((x) => $("aba-" + x).classList.toggle("hidden", x !== aba));
+  $("periodos").classList.toggle("hidden", !["painel", "margem", "repasses", "ml"].includes(aba));
   window.ABA = aba;
   if (aba === "painel") aviso(window._avisoPainel || ""); else aviso("");
   if (aba === "custos") carregarCustos();
@@ -310,6 +311,7 @@ function trocarAba(aba) {
   if (aba === "lanc") carregarLanc();
   if (aba === "repasses") carregarRepasses();
   if (aba === "difal") carregarDifal();
+  if (aba === "ml") carregarMl();
 }
 document.querySelectorAll("#abas button").forEach((b) => b.addEventListener("click", () => trocarAba(b.dataset.aba)));
 
@@ -524,6 +526,65 @@ async function salvarKit(sku, comps, btn) {
 }
 $("busca-kit").addEventListener("input", renderKits);
 $("btn-novo-kit").addEventListener("click", () => editarKit(null, true));
+
+/* ---------- mercado livre: Full e devoluções ---------- */
+let ML = null;
+const ROT_INDISP = { damaged: "avaria", lost: "extraviado", withdrawal: "em retirada", internal_process: "processo interno",
+  transfer: "em transferência", noFiscalCoverage: "sem cobertura fiscal", not_supported: "não suportado", in_transit: "em trânsito",
+  expired: "vencido", returning: "em devolução" };
+const ROT_CLAIM = { mediations: "Mediação", returns: "Devolução", cancel_purchase: "Cancelamento", cancel_sale: "Cancelamento", fulfillment: "Full", change: "Troca" };
+const dataBr = (d) => (d ? new Date(d).toLocaleDateString("pt-BR") : "");
+async function carregarMl() {
+  const { data, error } = await sb.rpc("ml_painel", { p_de: $("de").value, p_ate: $("ate").value });
+  if (error) return ($("ml-est-nota").textContent = "Erro ao carregar: " + error.message);
+  ML = data || {}; renderMl();
+}
+function renderMl() {
+  const E = ML.estoque || [], C = ML.claims || [], D = ML.divergentes || [];
+  const disp = E.reduce((s, e) => s + Number(e.disponivel || 0), 0), ind = E.reduce((s, e) => s + Number(e.indisponivel || 0), 0);
+  const risco = E.filter((e) => e.cobertura_dias != null && e.cobertura_dias <= 15 && Number(e.venda_dia) > 0);
+  $("ml-disp").textContent = int(disp); $("ml-disp-s").textContent = `${E.filter((e) => e.disponivel > 0).length} SKUs com estoque`;
+  $("ml-indisp").textContent = int(ind); $("ml-indisp").className = ind ? "desce" : "";
+  $("ml-ruptura").textContent = int(risco.length); $("ml-ruptura").className = risco.length ? "desce" : "sobe";
+  const abertas = C.filter((c) => c.status === "opened").length;
+  $("ml-claims").textContent = int(C.length); $("ml-claims-s").textContent = `${abertas} abertas · ${C.length - abertas} encerradas`;
+  if (ML.estoque_atualizado) $("ml-est-nota").dataset.at = ` Atualizado em ${new Date(ML.estoque_atualizado).toLocaleString("pt-BR")}.`;
+  $("ml-est-nota").textContent = $("ml-est-nota").textContent.replace(/ Atualizado em .*$/, "") + ($("ml-est-nota").dataset.at || " Aguardando a primeira leitura do Full.");
+  const q = $("ml-busca").value.trim().toLowerCase();
+  const lista = E.filter((e) => !q || (e.sku || "").toLowerCase().includes(q) || (e.titulo || "").toLowerCase().includes(q));
+  const det = (d) => Object.entries(d || {}).map(([k, v]) => `${ROT_INDISP[k] || k} ${v}`).join(", ");
+  $("t-ml-est").innerHTML = `<tr><th>SKU</th><th>Produto</th><th class="num">Disponível</th><th class="num">Indisponível</th><th class="num">Venda/dia</th><th class="num">Cobertura</th></tr>` +
+    (lista.length ? lista.map((e) => `<tr><td class="sku">${esc(e.sku || "—")}${e.ativo === false ? ' <span class="selo n">pausado</span>' : ""}</td>
+      <td class="prod">${esc(e.titulo || "")}<br><small>${esc(e.anuncios || "")}</small></td>
+      <td class="num">${int(e.disponivel)}</td><td class="num">${e.indisponivel ? `${int(e.indisponivel)}<br><small>${esc(det(e.detalhe))}</small>` : "—"}</td>
+      <td class="num">${Number(e.venda_dia || 0).toLocaleString("pt-BR")}</td>
+      <td class="num">${e.cobertura_dias == null ? "—" : `<span class="selo ${e.cobertura_dias <= 15 ? "r" : e.cobertura_dias <= 30 ? "a" : "v"}">${int(e.cobertura_dias)} dias</span>`}</td></tr>`).join("")
+      : `<tr><td colspan="6">${E.length ? "Nada encontrado." : "Sem leitura do Full ainda."}</td></tr>`);
+  $("ml-cl-nota").textContent = "Reclamações, mediações e devoluções abertas pelos compradores, pela data de abertura (use a barra de período no topo)." +
+    (ML.claims_atualizado ? ` Atualizado em ${new Date(ML.claims_atualizado).toLocaleString("pt-BR")}.` : " Aguardando a primeira leitura.");
+  $("t-ml-claims").innerHTML = `<tr><th>Aberta em</th><th>Pedido ML</th><th>Tipo</th><th>Itens</th><th class="num">Valor</th><th>Situação</th><th>Devolução</th><th>Tiny</th></tr>` +
+    (C.length ? C.map((c) => `<tr><td>${dataBr(c.criado_em)}</td><td class="sku">${esc(c.order_id || "")}</td>
+      <td>${esc(ROT_CLAIM[c.tipo] || c.tipo || "")}${c.motivo ? `<br><small>${esc(c.motivo)}</small>` : ""}</td>
+      <td class="prod">${esc(c.itens || "")}</td><td class="num">${c.total != null ? brl(c.total) : "—"}</td>
+      <td>${c.status === "opened" ? '<span class="selo a">aberta</span>' : '<span class="selo n">encerrada</span>'}${c.resolucao ? `<br><small>${esc(c.resolucao)}${c.beneficiado ? " · " + esc(c.beneficiado === "complainant" ? "a favor do comprador" : c.beneficiado === "respondent" ? "a seu favor" : c.beneficiado) : ""}</small>` : ""}</td>
+      <td>${esc(c.devolucao_status || "—")}</td>
+      <td>${c.numero_tiny ? `nº ${esc(c.numero_tiny)}<br><small>${esc(c.situacao_tiny || "")}</small>` : "—"}</td></tr>`).join("")
+      : `<tr><td colspan="8">Nenhuma reclamação no período.</td></tr>`);
+  $("box-ml-div").classList.toggle("hidden", !D.length);
+  $("t-ml-div").innerHTML = `<tr><th>Data</th><th>Pedido ML</th><th class="num">Valor</th><th>Tiny</th><th>Reclamação</th></tr>` +
+    D.map((d) => `<tr><td>${dataBr(d.data)}</td><td class="sku">${esc(d.order_id)}</td><td class="num">${brl(d.total)}</td>
+      <td>nº ${esc(d.numero_tiny || "")}<br><small>${esc(d.situacao_tiny || "")}</small></td><td>${esc(d.claim || "—")}</td></tr>`).join("");
+}
+$("ml-busca").addEventListener("input", () => ML && renderMl());
+$("ml-csv").addEventListener("click", () => {
+  if (!ML) return;
+  const f = (v) => (v == null ? "" : String(v).replace(".", ","));
+  const linhas = [["SKU", "Produto", "Anuncios", "Disponivel", "Indisponivel", "Venda dia", "Cobertura dias"].join(";")]
+    .concat((ML.estoque || []).map((e) => [e.sku, `"${String(e.titulo || "").replace(/"/g, '""')}"`, e.anuncios, e.disponivel, e.indisponivel, f(e.venda_dia), e.cobertura_dias ?? ""].join(";")));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["﻿" + linhas.join("\n")], { type: "text/csv;charset=utf-8" }));
+  a.download = "estoque_full_ml.csv"; a.click();
+});
 
 /* ---------- DIFAL ---------- */
 let DIFAL = null, DF_CANAL = "";

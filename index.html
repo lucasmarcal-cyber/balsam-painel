@@ -59,6 +59,7 @@
       <button data-aba="margem">Margem por venda</button>
       <button data-aba="dre">DRE</button>
       <button data-aba="repasses">Repasses Amazon</button>
+      <button data-aba="ml">Mercado Livre</button>
       <button data-aba="difal">DIFAL</button>
       <button data-aba="lanc">Lançamentos</button>
       <button data-aba="custos">Custos</button>
@@ -259,6 +260,35 @@
     </div>
   </main>
 
+
+
+  <!-- MERCADO LIVRE -->
+  <main class="conteudo hidden" id="aba-ml">
+    <div class="kpis">
+      <div class="card kpi"><span class="rot">Unidades no Full</span><b id="ml-disp">—</b><small id="ml-disp-s"></small></div>
+      <div class="card kpi"><span class="rot">Indisponíveis no Full</span><b id="ml-indisp">—</b><small id="ml-indisp-s">avaria, extravio, em devolução…</small></div>
+      <div class="card kpi"><span class="rot">Cobertura até 15 dias</span><b id="ml-ruptura">—</b><small>SKUs com risco de faltar</small></div>
+      <div class="card kpi destaque"><span class="rot">Reclamações no período</span><b id="ml-claims">—</b><small id="ml-claims-s"></small></div>
+    </div>
+    <div class="card">
+      <div class="linha-titulo">
+        <h2>Estoque no Full</h2>
+        <div class="acoes"><input id="ml-busca" placeholder="Buscar SKU ou produto…"><button id="ml-csv" class="sec">Exportar CSV</button></div>
+      </div>
+      <p class="nota" id="ml-est-nota">Estoque no centro de distribuição do Mercado Livre, por SKU. Venda/dia = vendas Full dos últimos 30 dias. Indisponível = unidades no Full que não podem ser vendidas (o detalhe mostra o motivo).</p>
+      <div class="rolagem alta"><table class="tabela" id="t-ml-est"></table></div>
+    </div>
+    <div class="card">
+      <h2>Reclamações e devoluções</h2>
+      <p class="nota" id="ml-cl-nota">Reclamações, mediações e devoluções abertas pelos compradores, pela data de abertura (use a barra de período no topo).</p>
+      <div class="rolagem alta"><table class="tabela" id="t-ml-claims"></table></div>
+    </div>
+    <div class="card hidden" id="box-ml-div">
+      <h2>Cancelados no ML que seguem como venda no Tiny</h2>
+      <p class="nota">Pedidos cancelados no Mercado Livre (inclusive depois do envio) que no Tiny não estão cancelados. Eles contam como venda na margem e na DRE até a nota ser cancelada ou devolvida no Tiny.</p>
+      <div class="rolagem baixa"><table class="tabela" id="t-ml-div"></table></div>
+    </div>
+  </main>
 
   <!-- DIFAL -->
   <main class="conteudo hidden" id="aba-difal">
