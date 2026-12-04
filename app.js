@@ -300,7 +300,7 @@ function tabelaEstoque(linhas) {
 /* ---------- abas ---------- */
 function trocarAba(aba) {
   document.querySelectorAll("#abas button").forEach((b) => b.classList.toggle("ativo", b.dataset.aba === aba));
-  ["painel", "margem", "dre", "repasses", "lanc", "custos"].forEach((x) => $("aba-" + x).classList.toggle("hidden", x !== aba));
+  ["painel", "margem", "dre", "repasses", "difal", "lanc", "custos"].forEach((x) => $("aba-" + x).classList.toggle("hidden", x !== aba));
   $("periodos").classList.toggle("hidden", !["painel", "margem", "repasses"].includes(aba));
   window.ABA = aba;
   if (aba === "painel") aviso(window._avisoPainel || ""); else aviso("");
@@ -309,6 +309,7 @@ function trocarAba(aba) {
   if (aba === "dre") carregarDre();
   if (aba === "lanc") carregarLanc();
   if (aba === "repasses") carregarRepasses();
+  if (aba === "difal") carregarDifal();
 }
 document.querySelectorAll("#abas button").forEach((b) => b.addEventListener("click", () => trocarAba(b.dataset.aba)));
 
@@ -332,6 +333,7 @@ async function carregarCustos() {
   renderPendentes(p.data || []);
   CUSTOS = c.data || []; NOVOS = 0;
   renderCustos();
+  carregarKits();
 }
 
 function renderPendentes(lista) {
@@ -410,6 +412,7 @@ async function salvarLinha(tr) {
   btn.disabled = false; btn.textContent = "Salvar";
   if (error) return ($("custos-msg").textContent = `Erro ao salvar ${sku}: ${error.message}`);
   await sb.rpc("recalcular_pendentes");
+  carregarKits();
   $("custos-msg").textContent = `✔ ${sku} salvo. Vendas sem custo desse SKU foram recalculadas.`;
   $("custos-msg").className = "nota ok-flash";
   carregarCustos();
@@ -426,6 +429,152 @@ $("btn-csv").addEventListener("click", () => {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
   a.download = "custos_balsam.csv"; a.click();
+});
+
+/* ---------- kits ---------- */
+let KITS = [];
+const qtdFmt = (v) => Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+function msgKit(t, ok = false) { $("kits-msg").innerHTML = t; $("kits-msg").className = "nota " + (ok ? "ok-flash" : "desce"); }
+
+async function carregarKits() {
+  const [k, s] = await Promise.all([sb.rpc("kits_listar"), sb.rpc("kits_sugestoes")]);
+  if (k.error) return msgKit("Erro ao carregar kits: " + esc(k.error.message));
+  KITS = k.data || [];
+  renderKits();
+  const sug = s.data || [];
+  $("box-kit-sug").classList.toggle("hidden", !sug.length || !window.EH_ADMIN);
+  $("t-kit-sug").innerHTML = `<tr><th>SKU vendido sem custo</th><th class="num">Faturamento</th><th>Provável componente</th><th class="num">Custo</th><th></th></tr>` +
+    sug.map((x) => `<tr><td><span class="sku">${esc(x.sku)}</span><br><small>${esc(x.descricao)}</small></td><td class="num">${brl(x.faturamento)}</td>
+      <td><span class="sku">${esc(x.sugestao)}</span><br><small>${esc(x.sugestao_titulo)}</small></td><td class="num">${brl(x.sugestao_custo)}</td>
+      <td class="num"><button class="mini" data-sk="${esc(x.sku)}" data-sb="${esc(x.sugestao)}">Criar kit</button></td></tr>`).join("");
+  $("t-kit-sug").querySelectorAll("[data-sk]").forEach((b) => b.addEventListener("click", () => editarKit({ sku_kit: b.dataset.sk, componentes: [{ sku_base: b.dataset.sb, qtd: 1 }] }, true)));
+}
+
+function renderKits() {
+  const q = $("busca-kit").value.trim().toLowerCase();
+  const lista = KITS.filter((k) => !q || k.sku_kit.toLowerCase().includes(q) || (k.titulo || "").toLowerCase().includes(q)
+    || k.componentes.some((c) => c.sku_base.toLowerCase().includes(q) || (c.titulo || "").toLowerCase().includes(q)));
+  $("t-kits").innerHTML = `<tr><th>Kit</th><th>Componentes</th><th class="num">Custo do kit</th><th class="num">Vendas 90 dias</th><th></th></tr>` +
+    (lista.length ? lista.map((k) => {
+      const comps = k.componentes.map((c) => `<div>${qtdFmt(c.qtd)} × <span class="sku">${esc(c.sku_base)}</span> ${esc(c.titulo || "")}
+        ${c.custo_unit == null ? '<span class="selo r">sem custo</span>' : `<small>(${brl(c.custo_unit)})</small>`}${c.observacao ? `<br><small>${esc(c.observacao)}</small>` : ""}</div>`).join("");
+      const custo = k.tem_custo_proprio ? `${brl(k.custo_kit)}<br><small>cadastro próprio</small>`
+        : k.custo_kit == null ? '<span class="selo r">falta custo</span>' : brl(k.custo_kit);
+      return `<tr><td><span class="sku">${esc(k.sku_kit)}</span> ${k.confirmado ? "" : '<span class="selo a">a confirmar</span>'}<br><small>${esc(k.titulo || "")}</small></td>
+        <td>${comps}</td><td class="num">${custo}</td>
+        <td class="num">${k.fat_90d ? `${brl(k.fat_90d)}<br><small>${int(k.un_90d)} un.</small>` : "—"}</td>
+        <td class="num">${window.EH_ADMIN ? `${k.confirmado ? "" : `<button class="mini" data-conf="${esc(k.sku_kit)}">Confirmar</button> `}<button class="mini sec" data-ed="${esc(k.sku_kit)}">Editar</button>` : ""}</td></tr>`;
+    }).join("") : `<tr><td colspan="5">Nenhum kit${q ? " encontrado" : " cadastrado"}.</td></tr>`);
+  $("t-kits").querySelectorAll("[data-ed]").forEach((b) => b.addEventListener("click", () => editarKit(KITS.find((k) => k.sku_kit === b.dataset.ed))));
+  $("t-kits").querySelectorAll("[data-conf]").forEach((b) => b.addEventListener("click", () => {
+    const k = KITS.find((x) => x.sku_kit === b.dataset.conf);
+    salvarKit(k.sku_kit, k.componentes.map((c) => ({ sku_base: c.sku_base, qtd: c.qtd, observacao: c.observacao })), b);
+  }));
+}
+
+function editarKit(k, novo = false) {
+  k = k || { sku_kit: "", componentes: [{ sku_base: "", qtd: 1 }] };
+  const linhaComp = (c) => `<div class="kit-comp"><input data-k="sku_base" placeholder="SKU componente" value="${esc(c.sku_base || "")}" list="dl-skus">
+    <input data-k="qtd" class="num" inputmode="decimal" value="${c.qtd != null ? String(c.qtd).replace(".", ",") : "1"}" title="Quantidade">
+    <input data-k="observacao" placeholder="Observação" value="${esc(c.observacao || "")}"><button class="mini sec" data-rm>✕</button></div>`;
+  const tr = document.createElement("tr"); tr.className = "novo sujo";
+  tr.innerHTML = `<td>${novo || !k.sku_kit ? `<input data-kit value="${esc(k.sku_kit)}" placeholder="SKU do kit">` : `<span class="sku">${esc(k.sku_kit)}</span>`}</td>
+    <td colspan="3"><div class="kit-comps">${k.componentes.map(linhaComp).join("")}</div><button class="mini sec" data-add>+ componente</button></td>
+    <td class="num"><button class="mini salvar">Salvar</button> <button class="mini sec" data-cancel>Cancelar</button>${!novo && k.sku_kit ? ` <button class="mini sec" data-del>Excluir</button>` : ""}</td>`;
+  if (!$("dl-skus")) {
+    const dl = document.createElement("datalist"); dl.id = "dl-skus";
+    dl.innerHTML = CUSTOS.filter((c) => c.custo_nf != null).map((c) => `<option value="${esc(c.sku)}">${esc(c.titulo || "")}</option>`).join("");
+    document.body.appendChild(dl);
+  }
+  const atual = k.sku_kit && !novo ? [...$("t-kits").querySelectorAll("[data-ed]")].find((b) => b.dataset.ed === k.sku_kit)?.closest("tr") : null;
+  if (atual) atual.replaceWith(tr); else $("t-kits").querySelector("tr").after(tr);
+  const ligar = () => tr.querySelectorAll("[data-rm]").forEach((b) => (b.onclick = () => { if (tr.querySelectorAll(".kit-comp").length > 1) b.parentElement.remove(); }));
+  ligar();
+  tr.querySelector("[data-add]").onclick = () => { tr.querySelector(".kit-comps").insertAdjacentHTML("beforeend", linhaComp({ qtd: 1 })); ligar(); };
+  tr.querySelector("[data-cancel]").onclick = () => { msgKit(""); renderKits(); };
+  tr.querySelector("[data-del]")?.addEventListener("click", async () => {
+    if (!confirm(`Excluir a composição do kit ${k.sku_kit}? As vendas dele voltam a aparecer sem custo, a menos que ele tenha custo próprio.`)) return;
+    const { data, error } = await sb.rpc("kit_excluir", { p_sku_kit: k.sku_kit });
+    if (error) return msgKit("Erro ao excluir: " + esc(error.message));
+    msgKit(`✔ Kit ${esc(k.sku_kit)} excluído. ${int(data?.recalculados)} itens de venda recalculados.`, true); carregarCustos();
+  });
+  tr.querySelector(".salvar").onclick = (ev) => {
+    const sku = (tr.querySelector("[data-kit]")?.value ?? k.sku_kit).trim();
+    const comps = [...tr.querySelectorAll(".kit-comp")].map((d) => ({
+      sku_base: d.querySelector('[data-k="sku_base"]').value.trim(),
+      qtd: deNum(d.querySelector('[data-k="qtd"]').value),
+      observacao: d.querySelector('[data-k="observacao"]').value.trim(),
+    })).filter((c) => c.sku_base);
+    if (!sku) return msgKit("Informe o SKU do kit.");
+    if (!comps.length) return msgKit("Informe ao menos um componente.");
+    if (comps.some((c) => !(c.qtd > 0))) return msgKit("Quantidade inválida em algum componente.");
+    salvarKit(sku, comps, ev.target);
+  };
+  (tr.querySelector("[data-kit]") || tr.querySelector('[data-k="sku_base"]')).focus();
+  tr.scrollIntoView({ block: "center" });
+}
+
+async function salvarKit(sku, comps, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = "Salvando…"; }
+  const { data, error } = await sb.rpc("kit_salvar", { p_sku_kit: sku, p_componentes: comps, p_confirmado: true });
+  if (btn) { btn.disabled = false; btn.textContent = "Salvar"; }
+  if (error) return msgKit(`Erro ao salvar ${esc(sku)}: ${esc(error.message)}`);
+  msgKit(`✔ Kit ${esc(sku)} salvo. ${int(data?.recalculados)} itens de venda recalculados com o custo atual dos componentes.`, true);
+  carregarCustos();
+}
+$("busca-kit").addEventListener("input", renderKits);
+$("btn-novo-kit").addEventListener("click", () => editarKit(null, true));
+
+/* ---------- DIFAL ---------- */
+let DIFAL = null, DF_CANAL = "";
+const mesCurto = (m) => new Date(m + "T12:00").toLocaleDateString("pt-BR", { month: "short", year: "2-digit" }).replace(". de ", "/").replace(".", "");
+function dfInit() {
+  if ($("df-de").value) return;
+  const h = new Date(), ini = new Date(h.getFullYear(), h.getMonth() - 3, 1);
+  $("df-de").value = iso(ini).slice(0, 7); $("df-ate").value = iso(h).slice(0, 7);
+  if ($("df-de").value < "2026-09") $("df-de").value = "2026-09";
+  ["df-de", "df-ate"].forEach((id) => $(id).addEventListener("change", carregarDifal));
+}
+async function carregarDifal() {
+  dfInit();
+  const de = $("df-de").value + "-01";
+  const a = $("df-ate").value.split("-").map(Number), ate = iso(new Date(a[0], a[1], 0));
+  const { data, error } = await sb.rpc("difal_uf", { p_de: de, p_ate: ate, p_canal: DF_CANAL || null });
+  if (error) return ($("df-rodape").textContent = "Erro ao carregar: " + error.message);
+  DIFAL = data; renderDifal();
+}
+function renderDifal() {
+  const d = DIFAL, meses = d.meses || [], L = d.linhas || [];
+  const canais = Object.entries(d.por_canal || {}).filter(([, v]) => v > 0).sort((x, y) => y[1] - x[1]);
+  const totCanais = canais.reduce((s, [, v]) => s + v, 0);
+  const botao = (v, nome, val) => `<button data-c="${esc(v)}" class="${DF_CANAL === v ? "ativo" : ""}" role="tab" aria-selected="${DF_CANAL === v}"><b>${esc(nome)}</b><small>${brl(val)}</small></button>`;
+  $("df-canais").innerHTML = botao("", "Todos os canais", totCanais) + canais.map(([g, v]) => botao(g, g, v)).join("");
+  $("df-canais").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { if (DF_CANAL !== b.dataset.c) { DF_CANAL = b.dataset.c; carregarDifal(); } }));
+  const soma = (k) => L.reduce((s, l) => s + Number(l[k] || 0), 0);
+  const tot = soma("total"), fat = soma("faturamento"), imp = soma("importado"), nac = soma("nacional");
+  const ret = Object.values(d.retido_ml || {}).reduce((s, v) => s + Number(v || 0), 0);
+  $("df-total").textContent = brl(tot); $("df-total-s").textContent = fat ? `${pctFmt(tot / fat)} do faturamento fora de SP` : "";
+  $("df-ret").textContent = !DF_CANAL || DF_CANAL === "Mercado Livre" ? brl(ret) : "—";
+  $("df-fat").textContent = brl(fat); $("df-fat-s").textContent = `${L.length} estados`;
+  $("df-imp").textContent = `${brl(imp)}`; $("df-imp-s").textContent = `nacional ${brl(nac)}${tot ? ` · importado ${pctFmt(imp / tot)}` : ""}`;
+  const cab = `<tr><th>UF</th><th class="num">Alíq. interna</th>${meses.map((m) => `<th class="num">${mesCurto(m)}</th>`).join("")}<th class="num">Total DIFAL</th><th class="num">% do total</th><th class="num">Faturamento</th><th class="num">DIFAL % fat.</th><th class="num">Nacional</th><th class="num">Importado</th></tr>`;
+  const linhaTot = `<tr class="total"><td><b>TOTAL</b></td><td></td>${meses.map((m) => `<td class="num"><b>${brl(d.por_mes?.[m])}</b></td>`).join("")}<td class="num"><b>${brl(tot)}</b></td><td class="num">100%</td><td class="num">${brl(fat)}</td><td class="num">${fat ? pctFmt(tot / fat) : "—"}</td><td class="num">${brl(nac)}</td><td class="num">${brl(imp)}</td></tr>`;
+  const linhaRet = (!DF_CANAL || DF_CANAL === "Mercado Livre") && ret ? `<tr><td colspan="2"><small>(−) retido pelo ML</small></td>${meses.map((m) => `<td class="num"><small>${d.retido_ml?.[m] != null ? brl(d.retido_ml[m]) : "—"}</small></td>`).join("")}<td class="num"><small>${brl(ret)}</small></td><td colspan="6"></td></tr>` : "";
+  $("t-difal").innerHTML = cab + linhaTot + linhaRet + L.map((l) => `<tr><td><b>${esc(l.uf)}</b></td><td class="num">${pctFmt(l.aliq)}</td>
+    ${meses.map((m) => `<td class="num">${l.por_mes?.[m] != null ? brl(l.por_mes[m]) : "—"}</td>`).join("")}
+    <td class="num"><b>${brl(l.total)}</b></td><td class="num">${tot ? pctFmt(l.total / tot) : "—"}</td><td class="num">${brl(l.faturamento)}</td>
+    <td class="num">${l.faturamento ? pctFmt(l.total / l.faturamento) : "—"}</td><td class="num">${brl(l.nacional)}</td><td class="num">${brl(l.importado)}</td></tr>`).join("");
+  $("df-rodape").innerHTML = (d.sem_uf ? `${int(d.sem_uf)} pedidos do período estão sem UF no Tiny e foram tratados como SP (sem DIFAL). ` : "") +
+    `O "retido pelo ML" é o DIFAL que o Mercado Livre já cobrou na fatura (por mês da cobrança); a parte que ele não retém fica com você.`;
+}
+$("df-csv").addEventListener("click", () => {
+  if (!DIFAL) return;
+  const meses = DIFAL.meses || [], f = (v) => (v == null ? "" : String(v).replace(".", ","));
+  const linhas = [["UF", "Aliq interna", ...meses.map(mesCurto), "Total", "Faturamento", "Nacional", "Importado"].join(";")]
+    .concat((DIFAL.linhas || []).map((l) => [l.uf, f(l.aliq), ...meses.map((m) => f(l.por_mes?.[m])), f(l.total), f(l.faturamento), f(l.nacional), f(l.importado)].join(";")));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["﻿" + linhas.join("\n")], { type: "text/csv;charset=utf-8" }));
+  a.download = `difal_${$("df-de").value}_${$("df-ate").value}${DF_CANAL ? "_" + DF_CANAL.replace(/\s+/g, "_") : ""}.csv`; a.click();
 });
 
 /* ---------- margem por venda ---------- */

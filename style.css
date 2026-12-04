@@ -317,3 +317,17 @@ button.perigo { color: var(--rosa); border-color: rgba(255,92,138,.35); }
 .dre-periodos #dre-aplicar:disabled { opacity: .45; cursor: default; }
 @media (max-width: 640px) { .mes-pop { position: fixed; left: 16px; right: 16px; top: 140px; width: auto; } }
 .barra-dre { position: relative; z-index: 30; }
+
+/* kits (aba Custos) */
+#t-kits td { vertical-align: top; }
+#t-kits td small, #t-kit-sug td small { color: var(--suave); font-size: 11.5px; }
+#t-kits td > div + div { margin-top: 4px; }
+.kit-comps { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
+.kit-comp { display: grid; grid-template-columns: minmax(120px, 1.2fr) 70px minmax(120px, 2fr) auto; gap: 6px; align-items: center; }
+.kit-comp input { margin: 0; }
+@media (max-width: 640px) { .kit-comp { grid-template-columns: 1fr 60px auto; } .kit-comp [data-k="observacao"] { grid-column: 1 / -1; } }
+
+/* DIFAL */
+#df-canais { margin: 12px 0 10px; }
+#t-difal tr.total td { border-bottom: 1px solid var(--borda); background: rgba(34,227,245,.05); }
+#t-difal td small { color: var(--suave); }

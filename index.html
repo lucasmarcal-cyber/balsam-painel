@@ -59,6 +59,7 @@
       <button data-aba="margem">Margem por venda</button>
       <button data-aba="dre">DRE</button>
       <button data-aba="repasses">Repasses Amazon</button>
+      <button data-aba="difal">DIFAL</button>
       <button data-aba="lanc">Lançamentos</button>
       <button data-aba="custos">Custos</button>
     </nav>
@@ -258,6 +259,34 @@
     </div>
   </main>
 
+
+  <!-- DIFAL -->
+  <main class="conteudo hidden" id="aba-difal">
+    <div class="card">
+      <div class="linha-titulo">
+        <h2>DIFAL por estado de destino</h2>
+        <div class="acoes">
+          <label class="mes">de <input type="month" id="df-de"></label>
+          <label class="mes">até <input type="month" id="df-ate"></label>
+          <button id="df-csv" class="sec">Exportar CSV</button>
+        </div>
+      </div>
+      <div class="canais-filtro" id="df-canais" role="tablist" aria-label="DIFAL por canal"></div>
+      <p class="nota">DIFAL devido em cada venda para fora de SP = faturamento × (alíquota interna do destino − interestadual: 4% importado; 7% ou 12% nacional), sem FCP. Calculado item a item na margem por venda, pela data do pedido. Vendas canceladas não entram.</p>
+    </div>
+    <div class="kpis">
+      <div class="card kpi destaque"><span class="rot">DIFAL devido</span><b id="df-total">—</b><small id="df-total-s"></small></div>
+      <div class="card kpi"><span class="rot">Retido pelo Mercado Livre</span><b id="df-ret">—</b><small>cobrado na fatura do ML (CDIFAL)</small></div>
+      <div class="card kpi"><span class="rot">Faturamento fora de SP</span><b id="df-fat">—</b><small id="df-fat-s"></small></div>
+      <div class="card kpi"><span class="rot">Importado · nacional</span><b id="df-imp">—</b><small id="df-imp-s"></small></div>
+    </div>
+    <div class="card">
+      <h2>Por estado e mês</h2>
+      <div class="rolagem alta"><table class="tabela" id="t-difal"></table></div>
+      <p class="nota" id="df-rodape"></p>
+    </div>
+  </main>
+
   <!-- LANÇAMENTOS -->
   <main class="conteudo hidden" id="aba-lanc">
     <p id="lanc-msg" class="nota"></p>
@@ -321,6 +350,25 @@
       <p class="nota">Custo NF = valor unitário na nota do fornecedor. O crédito de ICMS (custo × alíq. ICMS NF) é descontado nos impostos. IPI vazio usa a alíquota do NCM. O custo de cada venda fica congelado na data em que ela aconteceu.</p>
       <div class="rolagem alta"><table class="tabela editavel" id="t-custos"></table></div>
       <p id="custos-msg" class="nota"></p>
+    </div>
+
+    <div class="card" id="box-kits">
+      <div class="linha-titulo">
+        <h2>Kits e variações</h2>
+        <div class="acoes">
+          <input id="busca-kit" placeholder="Buscar kit ou componente…">
+          <button id="btn-novo-kit" class="so-admin">+ Novo kit</button>
+        </div>
+      </div>
+      <p class="nota">Um SKU de kit (ou de anúncio, -FBA, variação) que não tem custo próprio herda a soma dos componentes × quantidade. Se o SKU tiver custo cadastrado acima, vale o cadastro dele. Ao salvar uma composição, as vendas desse kit são refeitas com o custo atual dos componentes. <span class="selo a">a confirmar</span> = composição sugerida que você ainda não conferiu.</p>
+      <div class="rolagem alta"><table class="tabela" id="t-kits"></table></div>
+      <p id="kits-msg" class="nota"></p>
+    </div>
+
+    <div class="card hidden" id="box-kit-sug">
+      <h2>Sugestões de kit</h2>
+      <p class="nota">SKUs vendidos sem custo cujo código começa por um SKU que já tem custo. Confira e clique em "Criar kit".</p>
+      <div class="rolagem baixa"><table class="tabela" id="t-kit-sug"></table></div>
     </div>
   </main>
 </section>
