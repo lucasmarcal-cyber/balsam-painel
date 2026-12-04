@@ -57,6 +57,7 @@
     <nav class="abas" id="abas">
       <button data-aba="painel" class="ativo">Painel</button>
       <button data-aba="margem">Margem por venda</button>
+      <button data-aba="produto">Produto</button>
       <button data-aba="dre">DRE</button>
       <button data-aba="repasses">Repasses Amazon</button>
       <button data-aba="canal" data-canal="Mercado Livre">Mercado Livre</button>
@@ -264,6 +265,38 @@
   </main>
 
 
+
+
+  <!-- PRODUTO -->
+  <main class="conteudo hidden" id="aba-produto">
+    <div class="card">
+      <div class="linha-titulo">
+        <h2>Vendas por produto</h2>
+        <div class="acoes">
+          <div class="busca-prod">
+            <input id="pr-busca" placeholder="Digite o SKU ou o nome do produto…" autocomplete="off">
+            <div id="pr-sug" class="sugestoes hidden"></div>
+          </div>
+          <label class="chk"><input type="checkbox" id="pr-kits" checked> incluir vendas em kits</label>
+          <button id="pr-csv" class="sec" disabled>Baixar CSV</button>
+        </div>
+      </div>
+      <p class="nota" id="pr-nota">Escolha um produto e o período na barra do topo. Contam só vendas válidas (sem canceladas; na Shopee, só aprovadas).</p>
+    </div>
+    <div id="pr-conteudo" class="hidden">
+      <div class="card pr-cab"><div><h2 id="pr-titulo"></h2><small id="pr-sub"></small></div><div id="pr-estoque" class="pr-estoque"></div></div>
+      <div class="kpis" id="pr-kpis"></div>
+      <div class="grid-2">
+        <div class="card"><h2>Unidades por dia</h2><div class="grafico"><canvas id="g-pr"></canvas></div></div>
+        <div class="card"><h2>Por canal</h2><div class="rolagem"><table class="tabela" id="t-pr-canal"></table></div>
+          <h2 style="margin-top:16px">Por estado</h2><div class="rolagem baixa"><table class="tabela" id="t-pr-uf"></table></div></div>
+      </div>
+      <div class="card">
+        <div class="linha-titulo"><h2>Vendas no período</h2><small id="pr-qtd-vendas" class="nota"></small></div>
+        <div class="rolagem alta"><table class="tabela" id="t-pr-vendas"></table></div>
+      </div>
+    </div>
+  </main>
 
   <!-- CANAL (Mercado Livre, Amazon, Shopee, TikTok) -->
   <main class="conteudo hidden" id="aba-canal">

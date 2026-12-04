@@ -376,3 +376,25 @@ button.perigo { color: var(--rosa); border-color: rgba(255,92,138,.35); }
 .aviso-fixo.conectar { color: var(--texto); border-color: rgba(34,227,245,.35); background: rgba(34,227,245,.06); display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .aviso-fixo.conectar.hidden { display: none; }
 .botao-link { margin-left: auto; padding: 7px 14px; border-radius: 8px; font-weight: 600; color: #02121a; background: var(--ciano); text-decoration: none; }
+
+/* ---------- aba produto ---------- */
+.busca-prod { position: relative; min-width: 320px; }
+.busca-prod input { width: 100%; }
+.sugestoes { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; right: 0; max-height: 340px; overflow-y: auto; padding: 4px;
+  border: 1px solid var(--borda); border-radius: 10px; background: #0b1120; box-shadow: 0 12px 30px rgba(0,0,0,.45); }
+.sugestoes button { display: block; width: 100%; text-align: left; padding: 8px 10px; background: transparent; color: var(--texto); font-weight: 400; border-radius: 8px; }
+.sugestoes button:hover { background: rgba(34,227,245,.08); }
+.sugestoes button b { font-family: "JetBrains Mono", monospace; font-weight: 600; }
+.sugestoes small { display: block; color: var(--suave); font-size: 12px; }
+.chk { display: inline-flex; align-items: center; gap: 6px; color: var(--suave); font-size: 13px; white-space: nowrap; }
+.chk input { width: auto; margin: 0; }
+.pr-cab { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; }
+.pr-cab h2 { margin: 0 0 4px; text-transform: none; letter-spacing: .02em; font-size: 15px; color: var(--texto); }
+.pr-cab small { color: var(--suave); }
+.pr-estoque { display: flex; gap: 10px; flex-wrap: wrap; }
+.pr-estoque > div { padding: 8px 14px; border: 1px solid var(--borda); border-radius: 10px; min-width: 110px; }
+.pr-estoque span { display: block; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--suave); }
+.pr-estoque b { font-family: Orbitron, sans-serif; font-weight: 500; font-size: 18px; }
+.pr-estoque small { display: block; color: var(--suave); font-size: 11.5px; }
+#aba-produto td small { display: block; color: var(--suave); font-size: 11.5px; }
+@media (max-width: 640px) { .busca-prod { min-width: 0; width: 100%; } }

@@ -207,6 +207,7 @@ async function carregar() {
   if (window.ABA === "margem") return carregarMargem();
   if (window.ABA === "repasses") return carregarRepasses();
   if (window.ABA === "canal") return carregarCanal();
+  if (window.ABA === "produto") return carregarProduto();
   const meu = ++REQ_ID;
   const { data, error } = await sb.rpc("painel", { p_de: $("de").value, p_ate: $("ate").value });
   if (meu !== REQ_ID) return;
@@ -311,8 +312,8 @@ function tabelaEstoque(linhas) {
 function trocarAba(aba, canal) {
   if (aba === "canal") CN.canal = canal || CN.canal || "Mercado Livre";
   document.querySelectorAll("#abas button").forEach((b) => b.classList.toggle("ativo", b.dataset.aba === aba && (aba !== "canal" || b.dataset.canal === CN.canal)));
-  ["painel", "margem", "dre", "repasses", "canal", "difal", "lanc", "custos"].forEach((x) => $("aba-" + x).classList.toggle("hidden", x !== aba));
-  $("periodos").classList.toggle("hidden", !["painel", "margem", "repasses", "canal"].includes(aba));
+  ["painel", "margem", "produto", "dre", "repasses", "canal", "difal", "lanc", "custos"].forEach((x) => $("aba-" + x).classList.toggle("hidden", x !== aba));
+  $("periodos").classList.toggle("hidden", !["painel", "margem", "produto", "repasses", "canal"].includes(aba));
   window.ABA = aba;
   if (aba === "painel") aviso(window._avisoPainel || ""); else aviso("");
   if (aba === "custos") carregarCustos();
@@ -322,6 +323,7 @@ function trocarAba(aba, canal) {
   if (aba === "repasses") carregarRepasses();
   if (aba === "difal") carregarDifal();
   if (aba === "canal") carregarCanal();
+  if (aba === "produto") carregarProduto();
 }
 document.querySelectorAll("#abas button").forEach((b) => b.addEventListener("click", () => trocarAba(b.dataset.aba, b.dataset.canal)));
 
@@ -863,6 +865,102 @@ async function statusShopee() {
     box.innerHTML = `<b>Shopee conectada</b> (loja ${esc(data.shop_id || "")}). <a class="mini-link" href="${esc(data.url)}">reautorizar</a>`;
   }
 }
+
+/* ---------- produto: vendas de um SKU no período ---------- */
+const PR = { sku: null, dados: null, req: 0, tBusca: null };
+async function carregarProduto() {
+  if (!PR.sku) return;
+  const req = ++PR.req;
+  $("pr-nota").textContent = "Carregando…";
+  const { data, error } = await sb.rpc("produto_vendas", { p_sku: PR.sku, p_de: $("de").value, p_ate: $("ate").value, p_kits: $("pr-kits").checked });
+  if (req !== PR.req) return;
+  if (error) return ($("pr-nota").textContent = "Erro ao carregar: " + error.message);
+  PR.dados = data; renderProduto();
+}
+function escolherProduto(sku) {
+  PR.sku = sku; $("pr-busca").value = sku; $("pr-sug").classList.add("hidden");
+  try { localStorage.setItem("balsam_produto", sku); } catch (e) {}
+  carregarProduto();
+}
+function renderProduto() {
+  const d = PR.dados, K = d.kpis || {}, P = d.produto || {};
+  $("pr-conteudo").classList.remove("hidden"); $("pr-csv").disabled = !(d.vendas || []).length;
+  const per = `${new Date(d.periodo.de + "T12:00").toLocaleDateString("pt-BR")} a ${new Date(d.periodo.ate + "T12:00").toLocaleDateString("pt-BR")}`;
+  $("pr-nota").textContent = `Período: ${per}. Contam só vendas válidas (sem canceladas; na Shopee, só aprovadas).`;
+  $("pr-titulo").textContent = `${d.sku} · ${P.nome || ""}`;
+  const kits = (d.kits || []).map((k) => `${k.sku}${Number(k.fator) !== 1 ? ` (×${qtdFmt(k.fator)})` : ""}`).join(", ");
+  $("pr-sub").innerHTML = [P.custo != null ? `custo ${brl(P.custo)}` : '<span class="selo r">sem custo</span>',
+    P.kit ? `kit de ${(P.componentes || []).map((c) => `${qtdFmt(c.qtd)}× ${esc(c.sku)}`).join(" + ")}` : "",
+    $("pr-kits").checked && kits ? `inclui vendas dos kits ${esc(kits)}` : ""].filter(Boolean).join(" · ");
+  const E = d.estoque || {};
+  const est = (rot, v, extra) => `<div><span>${rot}</span><b>${v == null ? "—" : int(v)}</b>${extra ? `<small>${extra}</small>` : ""}</div>`;
+  $("pr-estoque").innerHTML = est("Estoque Tiny", E.tiny?.saldo, E.tiny?.reservado ? `${int(E.tiny.reservado)} reservado` : "")
+    + (E.full ? est("Full ML", E.full.disponivel, E.full.indisponivel ? `${int(E.full.indisponivel)} indisponível` : "") : "")
+    + (E.fba ? est("FBA Amazon", E.fba.disponivel, E.fba.entrada ? `${int(E.fba.entrada)} a caminho` : "") : "");
+  const varia = (a, b) => (b ? (a - b) / b : null);
+  const seta = (v) => (v == null ? "" : `<em class="${v >= 0 ? "sobe" : "desce"}">${v >= 0 ? "▲" : "▼"} ${pctFmt(Math.abs(v))}</em> <span class="vs">vs período anterior</span>`);
+  const kpi = (rot, v, s, dest) => `<div class="card kpi${dest ? " destaque" : ""}"><span class="rot">${rot}</span><b>${v}</b><small>${s || ""}</small></div>`;
+  $("pr-kpis").innerHTML = kpi("Unidades vendidas", int(K.unidades), seta(varia(Number(K.unidades), Number(K.unid_ant))) + (Number(K.unid_via_kit) ? `<br>${int(K.unid_via_kit)} dentro de kits` : ""), true)
+    + kpi("Faturamento", brl(K.faturamento), seta(varia(Number(K.faturamento), Number(K.fat_ant))))
+    + kpi("Pedidos", int(K.pedidos), `${String(K.venda_dia ?? 0).replace(".", ",")} unid./dia`)
+    + kpi("Preço médio", K.preco_medio ? brl(K.preco_medio) : "—", "por unidade")
+    + kpi("Margem", brl(K.margem), K.mc != null ? `${pctFmt(K.mc)} de margem de contribuição${K.sem_custo ? " · parte sem custo" : ""}` : "sem custo cadastrado");
+  const mc = (v) => (v == null ? "—" : `<span class="${v < 0 ? "desce" : v < 0.08 ? "alerta" : "sobe"}">${pctFmt(v)}</span>`);
+  $("t-pr-canal").innerHTML = `<tr><th>Canal</th><th class="num">Unid.</th><th class="num">Faturamento</th><th class="num">Preço médio</th><th class="num">Margem</th></tr>` +
+    ((d.por_canal || []).length ? d.por_canal.map((c) => `<tr><td><span class="bola" style="background:${cor(c.canal)}"></span>${esc(c.canal)}<small>${int(c.pedidos)} pedidos</small></td>
+      <td class="num">${int(c.unidades)}</td><td class="num">${brl(c.faturamento)}</td><td class="num">${c.preco_medio ? brl(c.preco_medio) : "—"}</td>
+      <td class="num">${mc(c.mc)}${c.margem != null ? `<br><small>${brl(c.margem)}</small>` : ""}</td></tr>`).join("") : `<tr><td colspan="5">Sem vendas no período.</td></tr>`);
+  $("t-pr-uf").innerHTML = `<tr><th>UF</th><th class="num">Unid.</th><th class="num">Faturamento</th></tr>` +
+    (d.por_uf || []).map((u) => `<tr><td>${esc(u.uf)}</td><td class="num">${int(u.unidades)}</td><td class="num">${brl(u.faturamento)}</td></tr>`).join("");
+  const V = d.vendas || [];
+  $("pr-qtd-vendas").textContent = V.length >= 3000 ? "mostrando as 3.000 mais recentes (o CSV traz as mesmas)" : `${int(V.length)} itens vendidos`;
+  $("t-pr-vendas").innerHTML = `<tr><th>Data</th><th>Canal</th><th>Pedido</th><th>SKU vendido</th><th class="num">Unid.</th><th>UF</th><th class="num">Faturamento</th><th class="num">Custo</th><th class="num">Impostos</th><th class="num">Custos canal</th><th class="num">Margem</th></tr>` +
+    (V.length ? V.slice(0, 500).map((v) => `<tr><td>${new Date(v.data + "T12:00").toLocaleDateString("pt-BR")}</td><td>${esc(v.canal)}</td>
+      <td class="sku">${esc(v.pedido || "")}<small>Tiny nº ${esc(v.numero_tiny || "")}</small></td>
+      <td class="sku">${esc(v.sku)}${v.via_kit ? ' <span class="selo n">kit</span>' : ""}</td><td class="num">${int(v.unidades)}</td><td>${esc(v.uf || "")}</td>
+      <td class="num">${brl(v.faturamento)}</td><td class="num">${brl(v.custo)}</td><td class="num">${brl(v.impostos)}</td><td class="num">${brl(v.custos_canal)}</td>
+      <td class="num">${v.margem == null ? "—" : `${brl(v.margem)}<br><small>${mc(v.mc)}</small>`}</td></tr>`).join("")
+      + (V.length > 500 ? `<tr><td colspan="11" class="nota">… mais ${int(V.length - 500)} itens no CSV.</td></tr>` : "")
+      : `<tr><td colspan="11">Nenhuma venda no período.</td></tr>`);
+  const S = d.por_dia || [];
+  graficos.pr?.destroy();
+  graficos.pr = new Chart($("g-pr"), {
+    type: "bar",
+    data: { labels: S.map((x) => x.dia.slice(8, 10) + "/" + x.dia.slice(5, 7)), datasets: [{ label: "Unidades", data: S.map((x) => Number(x.unidades)), backgroundColor: "#22e3f5", borderRadius: 3 }] },
+    options: { maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => ` ${int(c.raw)} unid. · ${brl(S[c.dataIndex].faturamento)}` } } },
+      scales: { x: { grid: { display: false } }, y: { beginAtZero: true, ticks: { precision: 0 } } } },
+  });
+}
+$("pr-busca").addEventListener("input", () => {
+  clearTimeout(PR.tBusca);
+  const q = $("pr-busca").value.trim();
+  if (q.length < 2) return $("pr-sug").classList.add("hidden");
+  PR.tBusca = setTimeout(async () => {
+    const { data } = await sb.rpc("produto_busca", { p_q: q });
+    const L = data || [];
+    $("pr-sug").innerHTML = L.length ? L.map((p) => `<button data-sku="${esc(p.sku)}"><b>${esc(p.sku)}</b>${p.kit ? ' <span class="selo n">kit</span>' : ""}<small>${esc(p.nome || "")}</small></button>`).join("")
+      : `<p class="nota">Nenhum produto encontrado.</p>`;
+    $("pr-sug").classList.remove("hidden");
+    $("pr-sug").querySelectorAll("[data-sku]").forEach((b) => b.addEventListener("click", () => escolherProduto(b.dataset.sku)));
+  }, 250);
+});
+$("pr-busca").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { const prim = $("pr-sug").querySelector("[data-sku]"); escolherProduto(prim && !$("pr-sug").classList.contains("hidden") ? prim.dataset.sku : $("pr-busca").value.trim()); }
+  if (e.key === "Escape") $("pr-sug").classList.add("hidden");
+});
+document.addEventListener("click", (e) => { if (!e.target.closest(".busca-prod")) $("pr-sug").classList.add("hidden"); });
+$("pr-kits").addEventListener("change", carregarProduto);
+$("pr-csv").addEventListener("click", () => {
+  const d = PR.dados; if (!d) return;
+  const f = (v) => (v == null ? "" : String(v).replace(".", ","));
+  const cols = ["data", "canal", "pedido", "numero_tiny", "sku", "via_kit", "qtd", "unidades", "uf", "faturamento", "custo", "impostos", "custos_canal", "margem", "mc"];
+  const linhas = [cols.join(";")].concat((d.vendas || []).map((v) => cols.map((k) => k === "via_kit" ? (v[k] ? "sim" : "não")
+    : ["faturamento", "custo", "impostos", "custos_canal", "margem", "mc", "qtd", "unidades"].includes(k) ? f(v[k]) : `"${String(v[k] ?? "").replace(/"/g, '""')}"`).join(";")));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["﻿" + linhas.join("\n")], { type: "text/csv;charset=utf-8" }));
+  a.download = `vendas_${d.sku}_${d.periodo.de}_${d.periodo.ate}.csv`; a.click();
+});
+try { const s = localStorage.getItem("balsam_produto"); if (s) { PR.sku = s; $("pr-busca").value = s; } } catch (e) {}
 
 /* ---------- DIFAL ---------- */
 let DIFAL = null, DF_CANAL = "";
