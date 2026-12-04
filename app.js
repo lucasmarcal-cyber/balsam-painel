@@ -311,7 +311,8 @@ function tabelaEstoque(linhas) {
 /* ---------- abas ---------- */
 function trocarAba(aba, canal) {
   if (aba === "canal") CN.canal = canal || CN.canal || "Mercado Livre";
-  document.querySelectorAll("#abas button").forEach((b) => b.classList.toggle("ativo", b.dataset.aba === aba && (aba !== "canal" || b.dataset.canal === CN.canal)));
+  const menu = aba === "custos" ? "produto" : aba;
+  document.querySelectorAll("#abas button").forEach((b) => b.classList.toggle("ativo", b.dataset.aba === menu && (aba !== "canal" || b.dataset.canal === CN.canal)));
   ["painel", "margem", "produto", "dre", "repasses", "canal", "difal", "lanc", "custos"].forEach((x) => $("aba-" + x).classList.toggle("hidden", x !== aba));
   $("periodos").classList.toggle("hidden", !["painel", "margem", "produto", "repasses", "canal"].includes(aba));
   window.ABA = aba;
@@ -326,9 +327,21 @@ function trocarAba(aba, canal) {
   if (aba === "produto") carregarProduto();
 }
 document.querySelectorAll("#abas button").forEach((b) => b.addEventListener("click", () => trocarAba(b.dataset.aba, b.dataset.canal)));
+document.querySelectorAll(".pr-subabas [data-ir]").forEach((b) => b.addEventListener("click", () => trocarAba(b.dataset.ir)));
 
 /* ---------- custos ---------- */
-let CUSTOS = [], NOVOS = 0;
+let CUSTOS = [], NOVOS = 0, TAGS = {}, TAGS_LISTA = [];
+const tagsDe = (sku) => TAGS[sku] || [];
+const lerTags = (txt) => [...new Set(String(txt || "").split(",").map((t) => t.trim().replace(/\s+/g, " ")).filter(Boolean))];
+async function carregarTags() {
+  const [t, l] = await Promise.all([sb.from("sku_tags").select("sku,tag"), sb.rpc("tags_listar")]);
+  TAGS = {}; (t.data || []).forEach((x) => (TAGS[x.sku] = TAGS[x.sku] || []).push(x.tag));
+  Object.values(TAGS).forEach((a) => a.sort((x, y) => x.localeCompare(y, "pt-BR")));
+  TAGS_LISTA = l.data || [];
+  let dl = $("dl-tags"); if (!dl) { dl = document.createElement("datalist"); dl.id = "dl-tags"; document.body.appendChild(dl); }
+  dl.innerHTML = TAGS_LISTA.map((x) => `<option value="${esc(x.tag)}">`).join("");
+  renderTagsProduto();
+}
 const pct = (v) => (v == null || v === "" ? "" : +(Number(v) * 100).toFixed(2));
 const dePct = (s) => (String(s).trim() === "" ? null : Number(String(s).replace(",", ".")) / 100);
 const deNum = (s) => (String(s).trim() === "" ? null : Number(String(s).replace(",", ".")));
@@ -336,7 +349,7 @@ const deNum = (s) => (String(s).trim() === "" ? null : Number(String(s).replace(
 async function carregarCustos() {
   const [r, p, c] = await Promise.all([
     sb.rpc("custos_resumo"), sb.rpc("skus_sem_custo"),
-    sb.from("custos_sku").select("*").order("sku"),
+    sb.from("custos_sku").select("*").order("sku"), carregarTags(),
   ]);
   if (c.error) return ($("custos-msg").textContent = "Erro ao carregar: " + c.error.message);
   const res = r.data || {};
@@ -372,14 +385,16 @@ function linhaCusto(c, novo = false) {
     <td><input class="num" data-f="aliq_ipi" value="${pct(c.aliq_ipi)}" ${dis} placeholder="NCM"></td>
     <td style="text-align:center"><input type="checkbox" class="chk" data-f="queima_estoque" ${c.queima_estoque ? "checked" : ""} ${dis} title="Queima de estoque: sai dos alertas de margem negativa"></td>
     <td><input data-f="observacoes" value="${s(c.observacoes)}" ${dis}></td>
+    <td><input data-f="tags" class="in-tags" value="${s(tagsDe(c.sku).join(", "))}" ${dis} placeholder="ex.: 2026, EBA PET" title="Tags separadas por vírgula" list="dl-tags" data-orig="${s(tagsDe(c.sku).join(", "))}"></td>
     <td class="num">${window.EH_ADMIN ? `<button class="mini salvar hidden">Salvar</button>` : ""}</td>
   </tr>`;
 }
 
 function renderCustos() {
   const q = $("busca-sku").value.trim().toLowerCase();
-  const lista = CUSTOS.filter((c) => !q || c.sku.toLowerCase().includes(q) || (c.titulo || "").toLowerCase().includes(q));
-  $("t-custos").innerHTML = `<tr><th>SKU</th><th>Título</th><th class="num">Custo NF R$</th><th class="num">ICMS NF %</th><th>Origem</th><th>NCM</th><th class="num">IPI %</th><th title="Queima de estoque">Queima</th><th>Observações</th><th></th></tr>` +
+  const lista = CUSTOS.filter((c) => !q || c.sku.toLowerCase().includes(q) || (c.titulo || "").toLowerCase().includes(q)
+    || tagsDe(c.sku).some((t) => t.toLowerCase().includes(q)));
+  $("t-custos").innerHTML = `<tr><th>SKU</th><th>Título</th><th class="num">Custo NF R$</th><th class="num">ICMS NF %</th><th>Origem</th><th>NCM</th><th class="num">IPI %</th><th title="Queima de estoque">Queima</th><th>Observações</th><th>Tags</th><th></th></tr>` +
     lista.map((c) => linhaCusto(c)).join("");
   ligarLinhas();
 }
@@ -425,6 +440,11 @@ async function salvarLinha(tr) {
   const { error } = await sb.from("custos_sku").upsert(reg, { onConflict: "sku" });
   btn.disabled = false; btn.textContent = "Salvar";
   if (error) return ($("custos-msg").textContent = `Erro ao salvar ${sku}: ${error.message}`);
+  const tags = lerTags(v("tags").value);
+  if (tags.join(", ") !== lerTags(v("tags").dataset.orig || "").join(", ")) {
+    const t = await sb.rpc("sku_tags_salvar", { p_sku: sku, p_tags: tags });
+    if (t.error) return ($("custos-msg").textContent = `Custo de ${sku} salvo, mas as tags deram erro: ${t.error.message}`);
+  }
   await sb.rpc("recalcular_pendentes");
   carregarKits();
   $("custos-msg").textContent = `✔ ${sku} salvo. Vendas sem custo desse SKU foram recalculadas.`;
@@ -435,9 +455,9 @@ async function salvarLinha(tr) {
 $("busca-sku").addEventListener("input", renderCustos);
 $("btn-novo").addEventListener("click", () => novoSku());
 $("btn-csv").addEventListener("click", () => {
-  const cols = ["sku", "titulo", "custo_nf", "aliq_icms_nf", "origem", "ncm", "aliq_ipi", "queima_estoque", "observacoes"];
+  const cols = ["sku", "titulo", "custo_nf", "aliq_icms_nf", "origem", "ncm", "aliq_ipi", "queima_estoque", "observacoes", "tags"];
   const csv = [cols.join(";")].concat(CUSTOS.map((c) => cols.map((k) => {
-    let x = c[k] ?? ""; if (typeof x === "number") x = String(x).replace(".", ",");
+    let x = k === "tags" ? tagsDe(c.sku).join(", ") : c[k] ?? ""; if (typeof x === "number") x = String(x).replace(".", ",");
     return `"${String(x).replace(/"/g, '""')}"`;
   }).join(";"))).join("\n");
   const a = document.createElement("a");
@@ -639,7 +659,7 @@ function cnAcoes() {
     add("r", `${int(T.length)} SKU${T.length > 1 ? "s" : ""} acabando no estoque próprio (até 7 dias)`, T.slice(0, 4).map((e) => e.sku).join(", ") + (T.length > 4 ? "…" : ""), "estoque");
   const neg = (d.negativos || []).length;
   if (neg) add("a", `${int(neg)} SKU${neg > 1 ? "s" : ""} com margem negativa no período`, "rever preço, custo ou anúncio", "geral");
-  if (d.pendencias?.sem_custo) add("a", `${int(d.pendencias.sem_custo)} SKU${d.pendencias.sem_custo > 1 ? "s" : ""} vendido${d.pendencias.sem_custo > 1 ? "s" : ""} sem custo (30 dias)`, "cadastre na aba Custos para a margem ficar certa", "custos");
+  if (d.pendencias?.sem_custo) add("a", `${int(d.pendencias.sem_custo)} SKU${d.pendencias.sem_custo > 1 ? "s" : ""} vendido${d.pendencias.sem_custo > 1 ? "s" : ""} sem custo (30 dias)`, "cadastre em Produto → Cadastro para a margem ficar certa", "custos");
   if (CANAIS[CN.canal].integ.Perguntas !== "ok") add("n", "Perguntas e reclamações deste canal", CANAIS[CN.canal].integ.Perguntas === "sem API" ? "a Amazon não libera as mensagens dos compradores pela API: responda no Seller Central" : "entram aqui quando a integração terminar", null);
   const ordem = { r: 0, a: 1, n: 2 };
   return A.sort((x, y) => ordem[x.nivel] - ordem[y.nivel]);
@@ -904,31 +924,65 @@ async function statusShopee() {
 }
 
 /* ---------- produto: vendas de um SKU no período ---------- */
-const PR = { sku: null, dados: null, req: 0, tBusca: null };
+const PR = { sku: null, tag: null, dados: null, req: 0, tBusca: null };
 async function carregarProduto() {
-  if (!PR.sku) return;
+  if (!TAGS_LISTA.length && !PR._tagsLidas) { PR._tagsLidas = true; carregarTags(); }
+  if (!PR.sku && !PR.tag) return;
   const req = ++PR.req;
   $("pr-nota").textContent = "Carregando…";
-  const { data, error } = await sb.rpc("produto_vendas", { p_sku: PR.sku, p_de: $("de").value, p_ate: $("ate").value, p_kits: $("pr-kits").checked });
+  const par = { p_de: $("de").value, p_ate: $("ate").value, p_kits: $("pr-kits").checked };
+  const { data, error } = PR.tag ? await sb.rpc("tag_vendas", { p_tag: PR.tag, ...par }) : await sb.rpc("produto_vendas", { p_sku: PR.sku, ...par });
   if (req !== PR.req) return;
   if (error) return ($("pr-nota").textContent = "Erro ao carregar: " + error.message);
   PR.dados = data; renderProduto();
 }
 function escolherProduto(sku) {
-  PR.sku = sku; $("pr-busca").value = sku; $("pr-sug").classList.add("hidden");
+  PR.sku = sku; PR.tag = null; $("pr-busca").value = sku; $("pr-sug").classList.add("hidden");
   try { localStorage.setItem("balsam_produto", sku); } catch (e) {}
-  carregarProduto();
+  renderTagsProduto(); carregarProduto();
+}
+function escolherTag(tag) {
+  PR.tag = tag; PR.sku = null; $("pr-busca").value = ""; $("pr-sug").classList.add("hidden");
+  try { localStorage.setItem("balsam_produto", "tag:" + tag); } catch (e) {}
+  renderTagsProduto(); carregarProduto();
+}
+function renderTagsProduto() {
+  if (!$("pr-tags")) return;
+  $("pr-tags-linha").classList.toggle("hidden", !TAGS_LISTA.length);
+  $("pr-tags").innerHTML = TAGS_LISTA.map((t) => `<button class="chip tag${PR.tag && PR.tag.toLowerCase() === t.tag.toLowerCase() ? " ativo" : ""}" data-tag="${esc(t.tag)}">${esc(t.tag)} <small>${int(t.skus)}</small></button>`).join("");
+  $("pr-tags").querySelectorAll("[data-tag]").forEach((b) => b.addEventListener("click", () => escolherTag(b.dataset.tag)));
+}
+async function editarCadastro(sku) {
+  $("busca-sku").value = sku;
+  trocarAba("custos");
+  await carregarCustos();
+  if (!CUSTOS.some((c) => c.sku === sku) && window.EH_ADMIN) novoSku(sku, PR.dados?.produto?.nome || "");
 }
 function renderProduto() {
   const d = PR.dados, K = d.kpis || {}, P = d.produto || {};
   $("pr-conteudo").classList.remove("hidden"); $("pr-csv").disabled = !(d.vendas || []).length;
   const per = `${new Date(d.periodo.de + "T12:00").toLocaleDateString("pt-BR")} a ${new Date(d.periodo.ate + "T12:00").toLocaleDateString("pt-BR")}`;
   $("pr-nota").textContent = `Período: ${per}. Contam só vendas válidas (sem canceladas; na Shopee, só aprovadas).`;
-  $("pr-titulo").textContent = `${d.sku} · ${P.nome || ""}`;
   const kits = (d.kits || []).map((k) => `${k.sku}${Number(k.fator) !== 1 ? ` (×${qtdFmt(k.fator)})` : ""}`).join(", ");
-  $("pr-sub").innerHTML = [P.custo != null ? `custo ${brl(P.custo)}` : '<span class="selo r">sem custo</span>',
-    P.kit ? `kit de ${(P.componentes || []).map((c) => `${qtdFmt(c.qtd)}× ${esc(c.sku)}`).join(" + ")}` : "",
-    $("pr-kits").checked && kits ? `inclui vendas dos kits ${esc(kits)}` : ""].filter(Boolean).join(" · ");
+  const incKits = $("pr-kits").checked && kits ? `inclui vendas dos kits ${esc(kits)}` : "";
+  if (d.tag) {
+    const S = d.skus || [];
+    $("pr-titulo").innerHTML = `<span class="chip tag ativo">${esc(d.tag)}</span> ${int(S.length)} SKU${S.length > 1 ? "s" : ""} com esta tag`;
+    $("pr-sub").innerHTML = [S.map((x) => esc(x.sku)).join(", "), incKits].filter(Boolean).join(" · ");
+    $("pr-cad").innerHTML = "";
+  } else {
+    $("pr-titulo").textContent = `${d.sku} · ${P.nome || ""}`;
+    $("pr-sub").innerHTML = [P.kit ? `kit de ${(P.componentes || []).map((c) => `${qtdFmt(c.qtd)}× ${esc(c.sku)}`).join(" + ")}` : "", incKits].filter(Boolean).join(" · ");
+    const C = P.cadastro, tags = P.tags || [];
+    const item = (rot, v) => `<span><small>${rot}</small>${v}</span>`;
+    $("pr-cad").innerHTML = (P.custo != null ? item("Custo NF", brl(P.custo) + (!C ? " <small>(soma do kit)</small>" : "")) : item("Custo NF", '<span class="selo r">sem custo</span>'))
+      + (C ? item("ICMS NF", pctFmt(C.aliq_icms_nf || 0)) + item("Origem", esc(C.origem || "—")) + item("NCM", esc(C.ncm || "—"))
+        + (C.aliq_ipi != null ? item("IPI", pctFmt(C.aliq_ipi)) : "") + (C.observacoes ? item("Obs.", esc(C.observacoes)) : "") : "")
+      + item("Tags", tags.length ? tags.map((t) => `<button class="chip tag" data-tag="${esc(t)}">${esc(t)}</button>`).join(" ") : "<small>nenhuma</small>")
+      + `<button class="mini sec" id="pr-editar">${window.EH_ADMIN ? "Editar cadastro" : "Ver cadastro"}</button>`;
+    $("pr-cad").querySelectorAll("[data-tag]").forEach((b) => b.addEventListener("click", () => escolherTag(b.dataset.tag)));
+    $("pr-editar").addEventListener("click", () => editarCadastro(d.sku));
+  }
   const E = d.estoque || {};
   const est = (rot, v, extra) => `<div><span>${rot}</span><b>${v == null ? "—" : int(v)}</b>${extra ? `<small>${extra}</small>` : ""}</div>`;
   $("pr-estoque").innerHTML = est("Estoque Tiny", E.tiny?.saldo, E.tiny?.reservado ? `${int(E.tiny.reservado)} reservado` : "")
@@ -949,6 +1003,14 @@ function renderProduto() {
       <td class="num">${mc(c.mc)}${c.margem != null ? `<br><small>${brl(c.margem)}</small>` : ""}</td></tr>`).join("") : `<tr><td colspan="5">Sem vendas no período.</td></tr>`);
   $("t-pr-uf").innerHTML = `<tr><th>UF</th><th class="num">Unid.</th><th class="num">Faturamento</th></tr>` +
     (d.por_uf || []).map((u) => `<tr><td>${esc(u.uf)}</td><td class="num">${int(u.unidades)}</td><td class="num">${brl(u.faturamento)}</td></tr>`).join("");
+  const PS = d.por_sku || [];
+  $("box-pr-sku").classList.toggle("hidden", !(d.tag || PS.length > 1));
+  $("pr-sku-nota").textContent = d.tag ? "vendas de cada SKU com a tag (e dos kits que os contêm)" : "o próprio SKU e os kits que o contêm";
+  $("t-pr-sku").innerHTML = `<tr><th>SKU</th><th class="num">Unid.</th><th class="num">Pedidos</th><th class="num">Faturamento</th><th class="num">% do fat.</th><th class="num">Margem</th></tr>` +
+    (PS.length ? PS.map((x) => `<tr><td class="prod"><span class="sku">${esc(x.sku)}</span>${x.via_kit ? ' <span class="selo n">kit</span>' : ""}<small>${esc(x.nome || "")}</small></td>
+      <td class="num">${int(x.unidades)}</td><td class="num">${int(x.pedidos)}</td><td class="num">${brl(x.faturamento)}</td>
+      <td class="num">${K.faturamento ? pctFmt(x.faturamento / K.faturamento) : "—"}</td>
+      <td class="num">${mc(x.mc)}${x.margem != null ? `<br><small>${brl(x.margem)}</small>` : ""}</td></tr>`).join("") : `<tr><td colspan="6">Sem vendas no período.</td></tr>`);
   const V = d.vendas || [];
   $("pr-qtd-vendas").textContent = V.length >= 3000 ? "mostrando as 3.000 mais recentes (o CSV traz as mesmas)" : `${int(V.length)} itens vendidos`;
   $("t-pr-vendas").innerHTML = `<tr><th>Data</th><th>Canal</th><th>Pedido</th><th>SKU vendido</th><th class="num">Unid.</th><th>UF</th><th class="num">Faturamento</th><th class="num">Custo</th><th class="num">Impostos</th><th class="num">Custos canal</th><th class="num">Margem</th></tr>` +
@@ -975,14 +1037,22 @@ $("pr-busca").addEventListener("input", () => {
   PR.tBusca = setTimeout(async () => {
     const { data } = await sb.rpc("produto_busca", { p_q: q });
     const L = data || [];
-    $("pr-sug").innerHTML = L.length ? L.map((p) => `<button data-sku="${esc(p.sku)}"><b>${esc(p.sku)}</b>${p.kit ? ' <span class="selo n">kit</span>' : ""}<small>${esc(p.nome || "")}</small></button>`).join("")
+    $("pr-sug").innerHTML = L.length ? L.map((p) => p.tag ? `<button data-tag="${esc(p.tag)}"><span class="chip tag">${esc(p.tag)}</span><small>tag · ${int(p.skus)} SKU${p.skus > 1 ? "s" : ""}</small></button>`
+      : `<button data-sku="${esc(p.sku)}"><b>${esc(p.sku)}</b>${p.kit ? ' <span class="selo n">kit</span>' : ""}<small>${esc(p.nome || "")}</small></button>`).join("")
       : `<p class="nota">Nenhum produto encontrado.</p>`;
     $("pr-sug").classList.remove("hidden");
     $("pr-sug").querySelectorAll("[data-sku]").forEach((b) => b.addEventListener("click", () => escolherProduto(b.dataset.sku)));
+    $("pr-sug").querySelectorAll("[data-tag]").forEach((b) => b.addEventListener("click", () => escolherTag(b.dataset.tag)));
   }, 250);
 });
 $("pr-busca").addEventListener("keydown", (e) => {
-  if (e.key === "Enter") { const prim = $("pr-sug").querySelector("[data-sku]"); escolherProduto(prim && !$("pr-sug").classList.contains("hidden") ? prim.dataset.sku : $("pr-busca").value.trim()); }
+  if (e.key === "Enter") {
+    const aberto = !$("pr-sug").classList.contains("hidden"), prim = aberto && $("pr-sug").querySelector("[data-sku]");
+    if (prim) return escolherProduto(prim.dataset.sku);
+    const tg = aberto && $("pr-sug").querySelector("[data-tag]");
+    if (tg) return escolherTag(tg.dataset.tag);
+    if ($("pr-busca").value.trim()) escolherProduto($("pr-busca").value.trim());
+  }
   if (e.key === "Escape") $("pr-sug").classList.add("hidden");
 });
 document.addEventListener("click", (e) => { if (!e.target.closest(".busca-prod")) $("pr-sug").classList.add("hidden"); });
@@ -995,9 +1065,9 @@ $("pr-csv").addEventListener("click", () => {
     : ["faturamento", "custo", "impostos", "custos_canal", "margem", "mc", "qtd", "unidades"].includes(k) ? f(v[k]) : `"${String(v[k] ?? "").replace(/"/g, '""')}"`).join(";")));
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["﻿" + linhas.join("\n")], { type: "text/csv;charset=utf-8" }));
-  a.download = `vendas_${d.sku}_${d.periodo.de}_${d.periodo.ate}.csv`; a.click();
+  a.download = `vendas_${d.tag ? "tag_" + d.tag.replace(/[^\w-]+/g, "_") : d.sku}_${d.periodo.de}_${d.periodo.ate}.csv`; a.click();
 });
-try { const s = localStorage.getItem("balsam_produto"); if (s) { PR.sku = s; $("pr-busca").value = s; } } catch (e) {}
+try { const s = localStorage.getItem("balsam_produto"); if (s && s.startsWith("tag:")) PR.tag = s.slice(4); else if (s) { PR.sku = s; $("pr-busca").value = s; } } catch (e) {}
 
 /* ---------- DIFAL ---------- */
 let DIFAL = null, DF_CANAL = "";
@@ -1432,7 +1502,7 @@ function renderDre() {
   if (T.pend_canal) av.push(`⚠️ ${int(T.pend_canal)} itens ainda sem tarifa, frete e cupom do canal (canais sem integração, ou vendas da Amazon aguardando liquidação). Nesses itens, margem e lucro aparecem <b>acima do real</b>.`);
   const semFat = CANAIS_COM_FATURA.includes(DRE_CANAL) ? DRE.filter((o) => !o.fatura_atualizada).map((o) => mesRot(o.mes)) : [];
   if (semFat.length) av.push(`Sem fatura do canal em <b>${semFat.join(", ")}</b> (Ads, Full, DIFAL retido) — o do ML se lança em <b>Lançamentos</b>; o da Amazon entra sozinho.`);
-  if (T.sem_custo) av.push(`${int(T.sem_custo)} itens vendidos sem custo cadastrado entram com custo zero — cadastre em <b>Custos</b>.`);
+  if (T.sem_custo) av.push(`${int(T.sem_custo)} itens vendidos sem custo cadastrado entram com custo zero — cadastre em <b>Produto → Cadastro</b>.`);
   if (!T.desp) av.push("Nenhuma despesa fixa lançada: o lucro ainda não desconta aluguel, salários, contador etc.");
   $("dre-aviso").innerHTML = av.join("<br>"); $("dre-aviso").classList.toggle("hidden", !av.length);
 }

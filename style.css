@@ -66,6 +66,10 @@ input[type=date] { width: auto; margin: 0; padding: 7px 8px; font-size: 12px; co
 
 /* topo */
 .topo { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 28px; border-bottom: 1px solid var(--borda); flex-wrap: wrap; backdrop-filter: blur(10px); background: rgba(4,6,12,.6); position: sticky; top: 0; z-index: 5; }
+/* topo em 2 linhas alinhadas ao conteúdo: marca · abas · usuário / períodos */
+.topo { padding-left: max(28px, calc((100% - 1500px) / 2 + 28px)); padding-right: max(28px, calc((100% - 1500px) / 2 + 28px)); row-gap: 12px; }
+.topo > .marca { order: 1; } .topo > .abas { order: 2; flex-wrap: wrap; } .topo > .usuario { order: 3; }
+.topo > .periodos { order: 4; flex-basis: 100%; }
 .periodos { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .periodos button { background: transparent; color: var(--suave); border: 1px solid var(--borda); padding: 7px 12px; font-weight: 500; }
 .periodos button.ativo { color: #02121a; background: var(--ciano); border-color: var(--ciano); box-shadow: 0 0 14px rgba(34,227,245,.4); }
@@ -402,3 +406,18 @@ button.perigo { color: var(--rosa); border-color: rgba(255,92,138,.35); }
 .shp-cred input { flex: 1 1 200px; min-width: 0; }
 #shp-msg { display: block; color: var(--suave); }
 .shp-passo1 { flex: 1 1 100%; min-width: 0; }
+
+/* produto: sub-abas, cadastro e tags */
+.pr-subabas { margin-top: 0; align-self: flex-start; }
+.pr-tags-linha { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.pr-tags-linha .rot { font-size: 12px; color: var(--suave); }
+.pr-tags-linha .chips { margin: 0; }
+button.chip { background: transparent; cursor: pointer; font-weight: 500; }
+.chip.tag { color: var(--violeta, #9b7bff); border-color: rgba(155,123,255,.4); background: rgba(155,123,255,.08); }
+.chip.tag small { opacity: .7; margin-left: 4px; }
+button.chip.tag:hover, .chip.tag.ativo { color: #fff; background: rgba(155,123,255,.3); border-color: rgba(155,123,255,.7); }
+#pr-titulo .chip.tag { font-size: 14px; vertical-align: middle; }
+.pr-cad { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; margin-top: 12px; font-size: 13px; }
+.pr-cad > span { display: inline-flex; flex-direction: column; gap: 2px; }
+.pr-cad > span > small:first-child { font-size: 11px; color: var(--suave); text-transform: uppercase; letter-spacing: .06em; }
+#t-custos .in-tags { min-width: 160px; }

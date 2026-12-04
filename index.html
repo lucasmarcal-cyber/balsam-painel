@@ -66,7 +66,6 @@
       <button data-aba="canal" data-canal="TikTok Shop">TikTok</button>
       <button data-aba="difal">DIFAL</button>
       <button data-aba="lanc">Lançamentos</button>
-      <button data-aba="custos">Custos</button>
     </nav>
     <div class="periodos" id="periodos">
       <button data-p="hoje">Hoje</button>
@@ -269,27 +268,36 @@
 
   <!-- PRODUTO -->
   <main class="conteudo hidden" id="aba-produto">
+    <nav class="subabas pr-subabas" role="tablist">
+      <button data-ir="produto" class="ativo">Vendas</button>
+      <button data-ir="custos">Cadastro, custos e tags</button>
+    </nav>
     <div class="card">
       <div class="linha-titulo">
         <h2>Vendas por produto</h2>
         <div class="acoes">
           <div class="busca-prod">
-            <input id="pr-busca" placeholder="Digite o SKU ou o nome do produto…" autocomplete="off">
+            <input id="pr-busca" placeholder="SKU, nome do produto ou tag…" autocomplete="off">
             <div id="pr-sug" class="sugestoes hidden"></div>
           </div>
           <label class="chk"><input type="checkbox" id="pr-kits" checked> incluir vendas em kits</label>
           <button id="pr-csv" class="sec" disabled>Baixar CSV</button>
         </div>
       </div>
-      <p class="nota" id="pr-nota">Escolha um produto e o período na barra do topo. Contam só vendas válidas (sem canceladas; na Shopee, só aprovadas).</p>
+      <div class="pr-tags-linha" id="pr-tags-linha"><span class="rot">Ver por tag:</span><div class="chips" id="pr-tags"></div></div>
+      <p class="nota" id="pr-nota">Escolha um produto (ou uma tag, como marca ou ano) e o período na barra do topo. Contam só vendas válidas (sem canceladas; na Shopee, só aprovadas).</p>
     </div>
     <div id="pr-conteudo" class="hidden">
-      <div class="card pr-cab"><div><h2 id="pr-titulo"></h2><small id="pr-sub"></small></div><div id="pr-estoque" class="pr-estoque"></div></div>
+      <div class="card pr-cab"><div><h2 id="pr-titulo"></h2><small id="pr-sub"></small><div id="pr-cad" class="pr-cad"></div></div><div id="pr-estoque" class="pr-estoque"></div></div>
       <div class="kpis" id="pr-kpis"></div>
       <div class="grid-2">
         <div class="card"><h2>Unidades por dia</h2><div class="grafico"><canvas id="g-pr"></canvas></div></div>
         <div class="card"><h2>Por canal</h2><div class="rolagem"><table class="tabela" id="t-pr-canal"></table></div>
           <h2 style="margin-top:16px">Por estado</h2><div class="rolagem baixa"><table class="tabela" id="t-pr-uf"></table></div></div>
+      </div>
+      <div class="card hidden" id="box-pr-sku">
+        <div class="linha-titulo"><h2>Por SKU</h2><small class="nota" id="pr-sku-nota"></small></div>
+        <div class="rolagem"><table class="tabela" id="t-pr-sku"></table></div>
       </div>
       <div class="card">
         <div class="linha-titulo"><h2>Vendas no período</h2><small id="pr-qtd-vendas" class="nota"></small></div>
@@ -445,6 +453,10 @@
 
   <!-- CUSTOS -->
   <main class="conteudo hidden" id="aba-custos">
+    <nav class="subabas pr-subabas" role="tablist">
+      <button data-ir="produto">Vendas</button>
+      <button data-ir="custos" class="ativo">Cadastro, custos e tags</button>
+    </nav>
     <div class="kpis kpis-3">
       <div class="card kpi"><span class="rot">SKUs cadastrados</span><b id="c-cad">—</b><small>&nbsp;</small></div>
       <div class="card kpi"><span class="rot">SKUs vendidos sem custo</span><b id="c-pend">—</b><small>aparecem em cinza na margem</small></div>
@@ -459,14 +471,14 @@
 
     <div class="card">
       <div class="linha-titulo">
-        <h2>Cadastro de custos por SKU</h2>
+        <h2>Cadastro por SKU · custos e tags</h2>
         <div class="acoes">
-          <input id="busca-sku" placeholder="Buscar SKU ou título…">
+          <input id="busca-sku" placeholder="Buscar SKU, título ou tag…">
           <button id="btn-novo" class="so-admin">+ Novo SKU</button>
           <button id="btn-csv" class="sec">Exportar CSV</button>
         </div>
       </div>
-      <p class="nota">Custo NF = valor unitário na nota do fornecedor. O crédito de ICMS (custo × alíq. ICMS NF) é descontado nos impostos. IPI vazio usa a alíquota do NCM. O custo de cada venda fica congelado na data em que ela aconteceu.</p>
+      <p class="nota">Custo NF = valor unitário na nota do fornecedor. O crédito de ICMS (custo × alíq. ICMS NF) é descontado nos impostos. IPI vazio usa a alíquota do NCM. O custo de cada venda fica congelado na data em que ela aconteceu. <b>Tags</b>: separe por vírgula (ex.: <i>2026, EBA PET</i>); servem para ver vendas somadas por marca, ano etc. na sub-aba Vendas.</p>
       <div class="rolagem alta"><table class="tabela editavel" id="t-custos"></table></div>
       <p id="custos-msg" class="nota"></p>
     </div>
