@@ -314,7 +314,7 @@ function trocarAba(aba, canal) {
   if (aba === "canal") CN.canal = canal || CN.canal || "Mercado Livre";
   const menu = aba === "custos" ? "produto" : aba;
   document.querySelectorAll("#abas button").forEach((b) => b.classList.toggle("ativo", b.dataset.aba === menu && (aba !== "canal" || b.dataset.canal === CN.canal)));
-  ["painel", "margem", "produto", "dre", "repasses", "canal", "difal", "vc", "lanc", "custos"].forEach((x) => $("aba-" + x).classList.toggle("hidden", x !== aba));
+  ["painel", "margem", "produto", "dre", "repasses", "canal", "difal", "vc", "simul", "lanc", "custos"].forEach((x) => $("aba-" + x).classList.toggle("hidden", x !== aba));
   $("periodos").classList.toggle("hidden", !["painel", "margem", "produto", "repasses", "canal"].includes(aba));
   window.ABA = aba;
   if (aba === "painel") aviso(window._avisoPainel || ""); else aviso("");
@@ -325,6 +325,7 @@ function trocarAba(aba, canal) {
   if (aba === "repasses") carregarRepasses();
   if (aba === "difal") carregarDifal();
   if (aba === "vc") carregarVc();
+  if (aba === "simul") carregarSimul();
   if (aba === "canal") carregarCanal();
   if (aba === "produto") carregarProduto();
 }
@@ -388,7 +389,7 @@ function linhaCusto(c, novo = false) {
     <td style="text-align:center"><input type="checkbox" class="chk" data-f="queima_estoque" ${c.queima_estoque ? "checked" : ""} ${dis} title="Queima de estoque: sai dos alertas de margem negativa"></td>
     <td><input data-f="observacoes" value="${s(c.observacoes)}" ${dis}></td>
     <td><input data-f="tags" class="in-tags" value="${s(tagsDe(c.sku).join(", "))}" ${dis} placeholder="ex.: 2026, EBA PET" title="Tags separadas por vírgula" list="dl-tags" data-orig="${s(tagsDe(c.sku).join(", "))}"></td>
-    <td class="num">${window.EH_ADMIN ? `<button class="mini salvar hidden">Salvar</button>` : ""}</td>
+    <td class="num" style="white-space:nowrap">${window.EH_ADMIN ? `<button class="mini salvar hidden">Salvar</button>${novo ? "" : ` <button class="mini sec perigo" data-del title="Tirar este SKU do cadastro">Excluir</button>`}` : ""}</td>
   </tr>`;
 }
 
@@ -407,6 +408,7 @@ function ligarLinhas() {
       tr.classList.add("sujo"); tr.querySelector(".salvar")?.classList.remove("hidden");
     }));
     tr.querySelector(".salvar")?.addEventListener("click", () => salvarLinha(tr));
+    tr.querySelector("[data-del]")?.addEventListener("click", () => excluirSku(tr.dataset.sku));
   });
 }
 
@@ -452,6 +454,14 @@ async function salvarLinha(tr) {
   $("custos-msg").textContent = `✔ ${sku} salvo. Vendas sem custo desse SKU foram recalculadas.`;
   $("custos-msg").className = "nota ok-flash";
   carregarCustos();
+}
+
+async function excluirSku(sku) {
+  if (!confirm(`Tirar o SKU ${sku} do cadastro?\n\nO custo e as tags dele são apagados. Vendas já calculadas mantêm o custo; vendas novas desse SKU passam a aparecer "sem custo". Fica registrado no histórico.`)) return;
+  const { error } = await sb.rpc("custo_excluir", { p_sku: sku });
+  if (error) { $("custos-msg").textContent = `Não excluí ${sku}: ${error.message}`; $("custos-msg").className = "nota desce"; return; }
+  $("custos-msg").textContent = `✔ ${sku} saiu do cadastro.`; $("custos-msg").className = "nota ok-flash";
+  await carregarTags(); carregarCustos();
 }
 
 $("busca-sku").addEventListener("input", renderCustos);
@@ -885,6 +895,200 @@ $("cn-csv").addEventListener("click", () => {
   a.href = URL.createObjectURL(new Blob(["﻿" + linhas.join("\n")], { type: "text/csv;charset=utf-8" }));
   a.download = `estoque_${CANAIS[CN.canal].curto}.csv`; a.click();
 });
+
+/* ---------- Simulação de precificação ---------- */
+// Mesmas fórmulas de calcular_margem (por unidade): ICMS = preço × alíq. interna da UF; crédito ICMS = custo × ICMS da NF;
+// PIS/COFINS/CBS/IBS sobre o preço; crédito CBS sobre o custo (se a regra tiver); IPI débito/crédito só importado com IPI ativo.
+const PC = { lista: [], atual: null, par: null, sujo: false };
+const UFS = ["AC","AL","AM","AP","BA","CE","DF","ES","GO","MA","MG","MS","MT","PA","PB","PE","PI","PR","RJ","RN","RO","RR","RS","SC","SE","SP","TO"];
+const pcNum = (s) => { const t = String(s ?? "").trim(); if (!t) return null; const v = Number(t.replace(/\./g, "").replace(",", ".")); return isFinite(v) ? v : null; };
+const pcFmtN = (v) => (v == null ? "" : Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 2 }));
+const pcFmtP = (v) => (v == null ? "" : (Number(v) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 }));
+
+async function carregarSimul() {
+  const [p, l] = await Promise.all([PC.par ? { data: PC.par } : sb.rpc("sim_parametros"),
+    sb.from("simulacoes").select("*").order("atualizado_em", { ascending: false })]);
+  if (p.error) return ($("pc-msg").textContent = "Erro ao carregar parâmetros: " + p.error.message);
+  if (l.error) return ($("pc-msg").textContent = "Erro ao carregar simulações: " + l.error.message);
+  PC.par = p.data; PC.lista = l.data || [];
+  if (!$("pc-form-pronto")) pcMontar();
+  if (PC.atual?.id) PC.atual = PC.lista.find((s) => s.id === PC.atual.id) || null;
+  if (!PC.atual) pcAbrir(PC.lista[0] || pcVazia());
+  pcListar();
+}
+
+function pcVazia() { return { nome: "", origem: "NACIONAL", canal: "Mercado Livre", uf: "MEDIA", aliq_icms_nf: 0.18, mc_alvo: 0.15 }; }
+function pcCampo(c) { return document.querySelector(`#aba-simul [data-c="${c}"]`); }
+
+function pcMontar() {
+  const marca = document.createElement("i"); marca.id = "pc-form-pronto"; marca.hidden = true; $("aba-simul").append(marca);
+  pcCampo("uf").innerHTML = `<option value="MEDIA">Média do canal</option>` + UFS.map((u) => `<option>${u}</option>`).join("");
+  $("pc-ncms").innerHTML = Object.entries(PC.par.ipi || {}).map(([n, a]) => `<option value="${n}">IPI ${pcFmtP(a)}%</option>`).join("");
+  document.querySelectorAll("#aba-simul [data-c]").forEach((el) => el.addEventListener("input", () => { PC.sujo = true; pcCalcular(); }));
+  pcCampo("canal").addEventListener("change", () => pcDicas());
+  $("pc-nova").addEventListener("click", () => { if (pcDescartar()) { pcAbrir(pcVazia()); pcCampo("nome").focus(); } });
+  $("pc-salvar").addEventListener("click", pcSalvar);
+  $("pc-dup").addEventListener("click", () => { const s = pcLer(); delete s.id; s.nome = (s.nome || "Simulação") + " (cópia)"; pcAbrir(s); PC.sujo = true; $("pc-msg").textContent = "Cópia criada: ajuste e clique em Salvar."; });
+  $("pc-del").addEventListener("click", pcExcluir);
+  $("pc-medias").addEventListener("click", () => {
+    const m = PC.par.canais?.[pcCampo("canal").value]; if (!m) return ($("pc-medias-nota").textContent = "Sem vendas suficientes nesse canal para tirar média.");
+    pcCampo("comissao_pct").value = pcFmtP(m.comissao_pct); pcCampo("taxa_fixa").value = "";
+    pcCampo("ads_pct").value = pcFmtP(m.ads_pct || 0); pcCampo("frete").value = pcFmtN(m.frete_pedido || 0);
+    pcCampo("uf").value = "MEDIA"; PC.sujo = true; pcCalcular();
+  });
+  $("pc-busca").addEventListener("input", pcListar);
+  window.EH_ADMIN || document.querySelectorAll("#aba-simul [data-c]").forEach((el) => (el.disabled = true));
+}
+
+function pcDescartar() { return !PC.sujo || confirm("Há alterações não salvas nesta simulação. Descartar?"); }
+
+function pcAbrir(s) {
+  PC.atual = s; PC.sujo = false;
+  document.querySelectorAll("#aba-simul [data-c]").forEach((el) => {
+    const v = s[el.dataset.c];
+    el.value = el.dataset.t === "p" ? pcFmtP(v) : el.dataset.t === "n" ? pcFmtN(v) : (v ?? (el.tagName === "SELECT" ? el.options[0].value : ""));
+  });
+  $("pc-tit").textContent = s.id ? s.nome : "Nova simulação";
+  $("pc-del").classList.toggle("hidden", !s.id); $("pc-dup").classList.toggle("hidden", !s.id);
+  $("pc-msg").textContent = ""; pcListar(); pcCalcular();
+}
+
+function pcLer() {
+  const s = { ...(PC.atual?.id ? { id: PC.atual.id } : {}) };
+  document.querySelectorAll("#aba-simul [data-c]").forEach((el) => {
+    const v = el.value; s[el.dataset.c] = el.dataset.t === "n" ? pcNum(v) : el.dataset.t === "p" ? (pcNum(v) == null ? null : pcNum(v) / 100) : (v.trim() || null);
+  });
+  s.origem ||= "NACIONAL"; s.canal ||= "Mercado Livre"; s.uf ||= "MEDIA";
+  return s;
+}
+
+function pcFiscal(ano) { // "hoje" = vigência atual; "2027" = a primeira vigência de 2027 em diante
+  const F = PC.par.fiscal || [], hoje = PC.par.hoje;
+  if (ano === "hoje") return F.filter((f) => f.vigencia_inicio <= hoje).slice(-1)[0] || F[0];
+  return F.find((f) => f.vigencia_inicio >= "2027-01-01") || null;
+}
+
+// conta de uma unidade; preço pode ser passado à parte (para buscar o preço da margem alvo)
+function pcConta(s, f, preco = s.preco, canal = s.canal, usarMediasCanal = false) {
+  const m = PC.par.canais?.[canal] || {};
+  const P = Number(preco) || 0, custo = Number(s.custo_nf) || 0;
+  const aliqIpi = s.aliq_ipi ?? PC.par.ipi?.[String(s.ncm || "").replace(/\D/g, "")] ?? 0;
+  const aliqDest = s.uf && s.uf !== "MEDIA" ? (PC.par.uf?.[s.uf] ?? 0.18) : (m.icms_ef ?? 0.18);
+  const imp = s.origem === "IMPORTADO" && f.ipi_ativo;
+  const c = {
+    preco: P, custo,
+    icms: P * aliqDest, cred_icms: custo * (s.aliq_icms_nf ?? 0),
+    pis: P * f.pis, cofins: P * f.cofins, cbs: P * f.cbs, ibs: P * f.ibs,
+    cred_cbs: f.credito_cbs_custo ? custo * f.cbs : 0,
+    ipi_deb: imp ? P * aliqIpi : 0, ipi_cred: imp ? custo * aliqIpi : 0,
+    comissao: P * (usarMediasCanal ? (m.comissao_pct ?? 0) : (s.comissao_pct ?? 0)) + (usarMediasCanal ? 0 : Number(s.taxa_fixa) || 0),
+    frete: usarMediasCanal ? (m.frete_pedido ?? 0) : Number(s.frete) || 0,
+    ads: P * (usarMediasCanal ? (m.ads_pct ?? 0) : (s.ads_pct ?? 0)),
+    outros: Number(s.outros) || 0, aliqDest, aliqIpi,
+  };
+  c.impostos = c.icms - c.cred_icms + c.pis + c.cofins + c.cbs + c.ibs - c.cred_cbs + c.ipi_deb - c.ipi_cred;
+  c.margem = P - custo - c.impostos - c.comissao - c.frete - c.ads - c.outros;
+  c.mc = P > 0 ? c.margem / P : null;
+  return c;
+}
+// margem é linear no preço: margem(P) = a·P − b → preço para MC alvo m = b / (a − m)
+function pcPrecoPara(s, f, alvo, canal, medias) {
+  const m0 = pcConta(s, f, 0, canal, medias).margem, m1 = pcConta(s, f, 100, canal, medias).margem;
+  const a = (m1 - m0) / 100, b = -m0;
+  return a - alvo > 0.0001 ? b / (a - alvo) : null;
+}
+
+function pcDicas() {
+  const s = pcLer(), m = PC.par.canais?.[s.canal];
+  const h = (k, t) => { const el = document.querySelector(`#aba-simul [data-h="${k}"]`); if (el) el.textContent = t || ""; };
+  h("comissao", m?.comissao_pct != null ? `média real: ${pcFmtP(m.comissao_pct)}% (inclui taxas fixas)` : "");
+  h("frete", m?.frete_pedido != null ? `média real: R$ ${pcFmtN(m.frete_pedido)} por pedido` : "");
+  h("ads", m?.ads_pct != null ? `média real: ${pcFmtP(m.ads_pct)}% do faturamento` : "sem gasto de Ads lançado");
+  h("uf", s.uf === "MEDIA" ? `ICMS médio do canal: ${pcFmtP(m?.icms_ef ?? 0.18)}%` : `ICMS interno ${s.uf}: ${pcFmtP(PC.par.uf?.[s.uf] ?? 0.18)}%`);
+  const ipiNcm = PC.par.ipi?.[String(s.ncm || "").replace(/\D/g, "")];
+  h("ipi", s.origem !== "IMPORTADO" ? "só para importado" : s.aliq_ipi == null ? (ipiNcm != null ? `pelo NCM: ${pcFmtP(ipiNcm)}%` : "NCM sem IPI cadastrado: 0%") : "");
+  $("pc-medias-nota").textContent = m ? `${int(m.pedidos)} pedidos nos últimos 90 dias · margem real do canal ${pctFmt(m.mc)}` : "";
+}
+
+function pcCalcular() {
+  if (!PC.par) return;
+  pcDicas();
+  const s = pcLer(), fh = pcFiscal("hoje"), f27 = pcFiscal("2027");
+  const H = pcConta(s, fh), N = f27 ? pcConta(s, f27) : null;
+  const alvo = s.mc_alvo ?? 0.15;
+  const pMinH = pcPrecoPara(s, fh, 0, s.canal), pAlvoH = pcPrecoPara(s, fh, alvo, s.canal);
+  const pAlvoN = f27 ? pcPrecoPara(s, f27, alvo, s.canal) : null;
+  const cls = (mc) => (mc == null ? "" : mc < 0 ? "desce" : mc < 0.08 ? "alerta" : mc >= 0.15 ? "sobe" : "");
+  const temPreco = Number(s.preco) > 0 && Number(s.custo_nf) > 0;
+  $("pc-kpis").innerHTML =
+      `<div class="card kpi destaque"><span class="rot">Margem hoje</span><b class="${cls(H.mc)}">${temPreco ? pctFmt(H.mc) : "—"}</b><small>${temPreco ? brl(H.margem) + " por unidade" : "informe custo e preço"}</small></div>`
+    + `<div class="card kpi"><span class="rot">Margem em 2027</span><b class="${cls(N?.mc)}">${temPreco && N ? pctFmt(N.mc) : "—"}</b><small>${temPreco && N ? brl(N.margem) + " por unidade" : ""}</small></div>`
+    + `<div class="card kpi"><span class="rot">Preço p/ margem ${pctFmt(alvo)}</span><b>${pAlvoH ? brl(pAlvoH) : "—"}</b><small>hoje · em 2027: ${pAlvoN ? brl(pAlvoN) : "—"}</small></div>`
+    + `<div class="card kpi"><span class="rot">Preço mínimo (margem 0)</span><b>${pMinH ? brl(pMinH) : "—"}</b><small>${pMinH && Number(s.custo_nf) ? "markup " + (pAlvoH / Number(s.custo_nf)).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + "× o custo p/ o alvo" : ""}</small></div>`;
+  const val = (c, k) => (typeof k === "function" ? k(c) : c[k]);
+  const lin = (rot, k, neg = true, sub = false) => {
+    const cel = (c) => { if (!temPreco || !c) return "—"; const v = val(c, k); return (neg && v ? "− " : "") + brl(Math.abs(v)); };
+    return `<tr class="${sub ? "sub" : ""}"><td>${rot}</td><td class="num">${cel(H)}</td><td class="num">${cel(N)}</td></tr>`;
+  };
+  const cred = (rot, k) => { const cel = (c) => (temPreco && c && c[k] ? "+ " + brl(c[k]) : "—");
+    return `<tr class="sub"><td>${rot}</td><td class="num">${cel(H)}</td><td class="num">${cel(N)}</td></tr>`; };
+  $("pc-conta").innerHTML = `<tr><th></th><th class="num">Hoje (${esc(fh?.regime || "")})</th><th class="num">2027 (${esc(f27?.regime || "—")})</th></tr>`
+    + `<tr><td><b>Preço de venda</b></td><td class="num"><b>${temPreco ? brl(H.preco) : "—"}</b></td><td class="num"><b>${temPreco && N ? brl(N.preco) : "—"}</b></td></tr>`
+    + lin("Custo do produto", "custo")
+    + lin("Impostos líquidos", "impostos")
+    + lin(`&nbsp;&nbsp;ICMS da venda (${pcFmtP(H.aliqDest)}%)`, "icms", true, true)
+    + cred("&nbsp;&nbsp;Crédito de ICMS da compra", "cred_icms")
+    + lin("&nbsp;&nbsp;PIS + COFINS", (c) => c.pis + c.cofins, true, true)
+    + lin("&nbsp;&nbsp;CBS + IBS", (c) => c.cbs + c.ibs, true, true)
+    + cred("&nbsp;&nbsp;Crédito de CBS da compra", "cred_cbs")
+    + (s.origem === "IMPORTADO" ? lin(`&nbsp;&nbsp;IPI na venda (${pcFmtP(H.aliqIpi)}%)`, "ipi_deb", true, true) + cred("&nbsp;&nbsp;Crédito de IPI da compra", "ipi_cred") : "")
+    + lin("Comissão e tarifas do canal", "comissao")
+    + lin("Frete", "frete") + lin("Ads", "ads") + lin("Outros custos", "outros")
+    + `<tr class="total"><td><b>Margem de contribuição</b></td><td class="num"><b class="${cls(H.mc)}">${temPreco ? brl(H.margem) + " · " + pctFmt(H.mc) : "—"}</b></td><td class="num"><b class="${cls(N?.mc)}">${temPreco && N ? brl(N.margem) + " · " + pctFmt(N.mc) : "—"}</b></td></tr>`;
+  // comparação entre canais (médias reais de cada canal)
+  const canais = Object.keys(PC.par.canais || {}).filter((c) => c !== "Outros");
+  $("pc-canais").innerHTML = `<tr><th>Canal</th><th class="num">Comissão</th><th class="num">Frete</th><th class="num">Ads</th><th class="num">Margem hoje</th><th class="num">Margem 2027</th><th class="num">Preço p/ ${pctFmt(alvo)}</th></tr>` +
+    (Number(s.custo_nf) > 0 ? canais.map((c) => {
+      const m = PC.par.canais[c], h = pcConta(s, fh, s.preco, c, true), n = f27 ? pcConta(s, f27, s.preco, c, true) : null, pa = pcPrecoPara(s, fh, alvo, c, true);
+      return `<tr${c === s.canal ? ' class="destaque-linha"' : ""}><td>${esc(c)}</td><td class="num">${pctFmt(m.comissao_pct)}</td><td class="num">${brl(m.frete_pedido || 0)}</td><td class="num">${pctFmt(m.ads_pct || 0)}</td>
+        <td class="num">${temPreco ? `<span class="${cls(h.mc)}">${pctFmt(h.mc)}</span><br><small>${brl(h.margem)}</small>` : "—"}</td>
+        <td class="num">${temPreco && n ? `<span class="${cls(n.mc)}">${pctFmt(n.mc)}</span>` : "—"}</td><td class="num">${pa ? brl(pa) : "—"}</td></tr>`;
+    }).join("") : `<tr><td colspan="7">Informe o custo para comparar.</td></tr>`);
+}
+
+function pcListar() {
+  const q = $("pc-busca").value.trim().toLowerCase(), fh = PC.par && pcFiscal("hoje");
+  const L = PC.lista.filter((s) => !q || (s.nome + " " + (s.fornecedor || "")).toLowerCase().includes(q));
+  $("pc-itens").innerHTML = L.length ? L.map((s) => {
+    const c = fh && Number(s.preco) > 0 && Number(s.custo_nf) > 0 ? pcConta(s, fh) : null;
+    return `<button class="pc-item${PC.atual?.id === s.id ? " ativo" : ""}" data-id="${s.id}"><b>${esc(s.nome)}</b>
+      <small>${esc(s.canal)}${s.preco ? " · " + brl(s.preco) : ""}${s.fornecedor ? " · " + esc(s.fornecedor) : ""}</small>
+      <span class="${c ? (c.mc < 0 ? "desce" : c.mc < 0.08 ? "alerta" : c.mc >= 0.15 ? "sobe" : "") : ""}">${c ? pctFmt(c.mc) : "—"}</span></button>`;
+  }).join("") : `<p class="nota">${PC.lista.length ? "Nada encontrado." : "Nenhuma simulação salva ainda."}</p>`;
+  $("pc-itens").querySelectorAll("[data-id]").forEach((b) => b.addEventListener("click", () => {
+    if (pcDescartar()) pcAbrir(PC.lista.find((s) => String(s.id) === b.dataset.id));
+  }));
+}
+
+async function pcSalvar() {
+  const s = pcLer();
+  if (!s.nome) return ($("pc-msg").textContent = "Dê um nome à simulação.");
+  s.atualizado_em = new Date().toISOString();
+  const b = $("pc-salvar"); b.disabled = true; b.textContent = "Salvando…";
+  const r = s.id ? await sb.from("simulacoes").update(s).eq("id", s.id).select().single() : await sb.from("simulacoes").insert(s).select().single();
+  b.disabled = false; b.textContent = "Salvar";
+  if (r.error) return ($("pc-msg").textContent = "Erro ao salvar: " + r.error.message);
+  PC.atual = r.data; PC.sujo = false; $("pc-tit").textContent = r.data.nome;
+  $("pc-msg").textContent = "✔ Simulação salva."; $("pc-msg").className = "nota ok-flash";
+  carregarSimul();
+}
+
+async function pcExcluir() {
+  if (!PC.atual?.id || !confirm(`Excluir a simulação "${PC.atual.nome}"?`)) return;
+  const { error } = await sb.from("simulacoes").delete().eq("id", PC.atual.id);
+  if (error) return ($("pc-msg").textContent = "Erro ao excluir: " + error.message);
+  PC.atual = null; PC.sujo = false; carregarSimul();
+}
 
 /* ---------- Curva ABC (Painel geral e abas de canal) ---------- */
 // A = SKUs que somam os primeiros 80% · B = até 95% · C = últimos 5%. Margem: N = negativa, S = sem custo.

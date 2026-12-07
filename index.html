@@ -66,6 +66,7 @@
       <button data-aba="canal" data-canal="TikTok Shop">TikTok</button>
       <button data-aba="difal">DIFAL</button>
       <button data-aba="vc">Nota cheia</button>
+      <button data-aba="simul">Simulação</button>
       <button data-aba="lanc">Lançamentos</button>
     </nav>
     <div class="periodos" id="periodos">
@@ -307,6 +308,64 @@
         <div class="rolagem alta"><table class="tabela" id="t-pr-vendas"></table></div>
       </div>
     </div>
+  </main>
+
+  <!-- SIMULAÇÃO DE PRECIFICAÇÃO (produtos em pesquisa; não entram no cadastro nem na margem) -->
+  <main class="conteudo hidden" id="aba-simul">
+    <div class="pc-grade">
+      <div class="card pc-lista">
+        <div class="linha-titulo"><h2>Simulações salvas</h2><button id="pc-nova" class="mini so-admin">+ Nova</button></div>
+        <input id="pc-busca" placeholder="Buscar produto ou fornecedor…">
+        <div id="pc-itens" class="pc-itens"></div>
+      </div>
+      <div class="pc-dir">
+        <div class="card">
+          <div class="linha-titulo"><h2 id="pc-tit">Nova simulação</h2>
+            <div class="acoes"><button id="pc-salvar" class="so-admin">Salvar</button><button id="pc-dup" class="sec so-admin">Duplicar</button><button id="pc-del" class="sec perigo so-admin">Excluir</button></div></div>
+          <p class="nota">Para pesquisar produtos antes de comprar. Usa as mesmas fórmulas de imposto da margem real, mas <b>não entra no cadastro de SKU nem na margem</b>. Percentuais em %, valores por unidade.</p>
+          <div class="pc-form">
+            <fieldset><legend>Produto</legend>
+              <label class="larga">Nome do produto *<input data-c="nome" placeholder="ex.: Caneta laser para gatos"></label>
+              <label>Fornecedor<input data-c="fornecedor"></label>
+              <label class="larga">Link (anúncio, concorrente ou fornecedor)<input data-c="link" placeholder="https://…"></label>
+              <label class="larga">Observação<input data-c="observacao"></label>
+            </fieldset>
+            <fieldset><legend>Custo e fiscal</legend>
+              <label>Custo NF (R$/un.)<input data-c="custo_nf" data-t="n" inputmode="decimal" placeholder="0,00"></label>
+              <label>ICMS da NF de compra %<input data-c="aliq_icms_nf" data-t="p" inputmode="decimal" placeholder="18"></label>
+              <label>Origem<select data-c="origem"><option>NACIONAL</option><option>IMPORTADO</option></select></label>
+              <label>NCM<input data-c="ncm" list="pc-ncms" placeholder="só números"></label>
+              <label>IPI %<input data-c="aliq_ipi" data-t="p" inputmode="decimal" placeholder="pelo NCM"><small data-h="ipi"></small></label>
+            </fieldset>
+            <fieldset><legend>Venda</legend>
+              <label>Canal<select data-c="canal"><option>Mercado Livre</option><option>Amazon</option><option>Shopee</option><option value="TikTok Shop">TikTok</option><option>Outros</option></select></label>
+              <label>Preço de venda (R$)<input data-c="preco" data-t="n" inputmode="decimal" placeholder="0,00"></label>
+              <label>UF do comprador<select data-c="uf"></select><small data-h="uf"></small></label>
+              <label>Comissão + tarifas %<input data-c="comissao_pct" data-t="p" inputmode="decimal"><small data-h="comissao"></small></label>
+              <label>Taxa fixa (R$/un.)<input data-c="taxa_fixa" data-t="n" inputmode="decimal" placeholder="0,00"></label>
+              <label>Frete pago por você (R$)<input data-c="frete" data-t="n" inputmode="decimal" placeholder="0,00"><small data-h="frete"></small></label>
+              <label>Ads %<input data-c="ads_pct" data-t="p" inputmode="decimal"><small data-h="ads"></small></label>
+              <label>Outros custos (R$/un.)<input data-c="outros" data-t="n" inputmode="decimal" placeholder="embalagem, etc."></label>
+              <label>Margem alvo %<input data-c="mc_alvo" data-t="p" inputmode="decimal" placeholder="15"></label>
+              <div class="pc-medias"><button id="pc-medias" class="sec mini">Usar médias reais do canal</button><small id="pc-medias-nota"></small></div>
+            </fieldset>
+          </div>
+          <p id="pc-msg" class="nota"></p>
+        </div>
+        <div class="card">
+          <h2>Resultado por unidade</h2>
+          <div class="kpis kpis-4 pc-kpis" id="pc-kpis"></div>
+          <div class="rolagem"><table class="tabela" id="pc-conta"></table></div>
+          <p class="nota">Margem de contribuição: antes de despesas fixas e IR/CSLL (como na aba Margem). "Hoje" = regra fiscal em vigor; "2027" = Lucro Real com CBS/IBS (alíquotas de referência, a confirmar com o contador).</p>
+        </div>
+        <div class="card">
+          <h2>Mesmo produto em cada canal</h2>
+          <p class="nota">Com o preço informado e as médias reais de comissão, frete e Ads de cada canal (últimos 90 dias).</p>
+          <div class="rolagem"><table class="tabela" id="pc-canais"></table></div>
+        </div>
+      </div>
+    </div>
+    <datalist id="pc-ncms"></datalist>
   </main>
 
   <!-- CANAL (Mercado Livre, Amazon, Shopee, TikTok) -->
