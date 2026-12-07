@@ -338,30 +338,24 @@
               <label>IPI %<input data-c="aliq_ipi" data-t="p" inputmode="decimal" placeholder="pelo NCM"><small data-h="ipi"></small></label>
             </fieldset>
             <fieldset><legend>Venda</legend>
-              <label>Canal<select data-c="canal"><option>Mercado Livre</option><option>Amazon</option><option>Shopee</option><option value="TikTok Shop">TikTok</option><option>Outros</option></select></label>
-              <label>Preço de venda (R$)<input data-c="preco" data-t="n" inputmode="decimal" placeholder="0,00"></label>
+              <label>Preço de venda (R$)<input data-c="preco" data-t="n" inputmode="decimal" placeholder="0,00"><small>vale para todos os canais; troque por canal lá embaixo</small></label>
               <label>UF do comprador<select data-c="uf"></select><small data-h="uf"></small></label>
-              <label>Comissão + tarifas %<input data-c="comissao_pct" data-t="p" inputmode="decimal"><small data-h="comissao"></small></label>
-              <label>Taxa fixa (R$/un.)<input data-c="taxa_fixa" data-t="n" inputmode="decimal" placeholder="0,00"></label>
-              <label>Frete pago por você (R$)<input data-c="frete" data-t="n" inputmode="decimal" placeholder="0,00"><small data-h="frete"></small></label>
-              <label>Ads %<input data-c="ads_pct" data-t="p" inputmode="decimal"><small data-h="ads"></small></label>
               <label>Outros custos (R$/un.)<input data-c="outros" data-t="n" inputmode="decimal" placeholder="embalagem, etc."></label>
               <label>Margem alvo %<input data-c="mc_alvo" data-t="p" inputmode="decimal" placeholder="15"></label>
-              <div class="pc-medias"><button id="pc-medias" class="sec mini">Usar médias reais do canal</button><small id="pc-medias-nota"></small></div>
             </fieldset>
           </div>
           <p id="pc-msg" class="nota"></p>
         </div>
         <div class="card">
-          <h2>Resultado por unidade</h2>
+          <div class="linha-titulo"><h2>Mesmo produto em cada canal</h2><button id="pc-medias" class="sec mini so-admin">Preencher vazios com as médias reais</button></div>
+          <p class="nota">Preencha comissão, taxa fixa, frete e Ads conforme a regra de cada marketplace. Os campos começam com as médias reais dos últimos 90 dias (aparecem embaixo de cada campo). Preço vazio = preço de cima. Clique no nome do canal para ver a conta completa dele.</p>
+          <div class="rolagem"><table class="tabela pc-canais" id="pc-canais"></table></div>
+        </div>
+        <div class="card">
+          <h2 id="pc-res-tit">Resultado por unidade</h2>
           <div class="kpis kpis-4 pc-kpis" id="pc-kpis"></div>
           <div class="rolagem"><table class="tabela" id="pc-conta"></table></div>
           <p class="nota">Margem de contribuição: antes de despesas fixas e IR/CSLL (como na aba Margem). "Hoje" = regra fiscal em vigor; "2027" = Lucro Real com CBS/IBS (alíquotas de referência, a confirmar com o contador).</p>
-        </div>
-        <div class="card">
-          <h2>Mesmo produto em cada canal</h2>
-          <p class="nota">Com o preço informado e as médias reais de comissão, frete e Ads de cada canal (últimos 90 dias).</p>
-          <div class="rolagem"><table class="tabela" id="pc-canais"></table></div>
         </div>
       </div>
     </div>
