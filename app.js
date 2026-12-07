@@ -600,6 +600,9 @@ const ROT_ACAO = { send_message_to_complainant: "responder ao comprador", refund
 const dataBr = (d) => (d ? new Date(d).toLocaleDateString("pt-BR") : "");
 const dataHoraBr = (d) => (d ? new Date(d).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "");
 const linkMl = (id) => (id ? `https://produto.mercadolivre.com.br/${String(id).replace(/^MLB/, "MLB-")}` : "#");
+const linkMlVenda = (id) => `https://www.mercadolivre.com.br/vendas/${encodeURIComponent(id)}/detalhe`;
+const linkShpDev = (sn) => `https://seller.shopee.com.br/portal/sale/returnrefundcancel${sn ? "?keyword=" + encodeURIComponent(sn) : ""}`;
+const abrirLink = (url, txt) => `<a class="mini-link" href="${url}" target="_blank" rel="noopener">${txt} ↗</a>`;
 const emAndamento = (o) => `<div class="em-andamento"><b>Em andamento</b><span>${o}</span></div>`;
 
 function cnSub() { return CN.sub[CN.canal] || "geral"; }
@@ -780,19 +783,19 @@ function renderCnDev() {
   $("box-cn-div").classList.add("hidden"); $("cn-dev-status").innerHTML = "";
   if (CN.canal === "Mercado Livre") {
     const A = d.acoes || [], C = d.ml?.claims || [], D = d.ml?.divergentes || [];
-    $("cn-dev-titulo").textContent = "Reclamações abertas e devoluções";
+    $("cn-dev-titulo").innerHTML = `Reclamações abertas e devoluções ${abrirLink("https://www.mercadolivre.com.br/vendas/omni/lista", "abrir vendas no Mercado Livre")}`;
     $("cn-dev-nota").textContent = "Primeiro as abertas (o que o Mercado Livre espera de você e até quando); depois todas as do período da barra no topo." +
       (d.ml?.claims_atualizado ? ` Atualizado em ${dataHoraBr(d.ml.claims_atualizado)}.` : "");
     $("cn-dev-status").innerHTML = Object.entries(d.devolucoes_status || {}).sort((a, b) => b[1] - a[1])
       .map(([k, v]) => `<span class="chip">${esc(ROT_DEV[k] || k)} <b>${int(v)}</b></span>`).join("");
     const prazoTxt = (p) => { if (!p) return "—"; const h = (new Date(p) - Date.now()) / 3600e3;
       return `<span class="selo ${h < 24 ? "r" : h < 72 ? "a" : "v"}">${h < 0 ? "vencido" : h < 48 ? `${Math.max(0, Math.round(h))} h` : `${Math.round(h / 24)} dias`}</span><br><small>${dataHoraBr(p)}</small>`; };
-    const abertas = A.map((c) => `<tr class="destaque-linha"><td>${dataBr(c.criado_em)}</td><td class="sku">${esc(c.order_id || "")}</td>
+    const abertas = A.map((c) => `<tr class="destaque-linha"><td>${dataBr(c.criado_em)}</td><td class="sku">${esc(c.order_id || "")}${c.order_id ? `<small>${abrirLink(linkMlVenda(c.order_id), "abrir no ML")}</small>` : ""}</td>
       <td>${esc(ROT_CLAIM[c.tipo] || c.tipo || "")}<small>${esc(c.estagio === "dispute" ? "em mediação" : c.motivo || "")}</small></td><td class="prod">${esc(c.itens || "")}</td>
       <td class="num">${c.total != null ? brl(c.total) : "—"}</td><td><span class="selo a">aberta</span>${c.acao ? `<br><small>${esc(ROT_ACAO[c.acao] || c.acao)}</small>` : ""}</td>
       <td class="num">${prazoTxt(c.prazo)}</td><td>${esc(ROT_DEV[c.devolucao_status] || c.devolucao_status || "—")}</td></tr>`).join("");
     const ids = new Set(A.map((c) => c.claim_id));
-    const outras = C.filter((c) => !ids.has(c.claim_id)).map((c) => `<tr><td>${dataBr(c.criado_em)}</td><td class="sku">${esc(c.order_id || "")}</td>
+    const outras = C.filter((c) => !ids.has(c.claim_id)).map((c) => `<tr><td>${dataBr(c.criado_em)}</td><td class="sku">${esc(c.order_id || "")}${c.order_id ? `<small>${abrirLink(linkMlVenda(c.order_id), "abrir no ML")}</small>` : ""}</td>
       <td>${esc(ROT_CLAIM[c.tipo] || c.tipo || "")}<small>${esc(c.motivo || "")}</small></td><td class="prod">${esc(c.itens || "")}</td>
       <td class="num">${c.total != null ? brl(c.total) : "—"}</td>
       <td>${c.status === "opened" ? '<span class="selo a">aberta</span>' : '<span class="selo n">encerrada</span>'}${c.resolucao ? `<br><small>${esc(c.resolucao)}${c.beneficiado ? " · " + (c.beneficiado.includes("complainant") ? "a favor do comprador" : c.beneficiado.includes("respondent") ? "a seu favor" : esc(c.beneficiado)) : ""}</small>` : ""}</td>
@@ -801,7 +804,7 @@ function renderCnDev() {
       (abertas + outras || `<tr><td colspan="8">Nenhuma reclamação no período.</td></tr>`);
     $("box-cn-div").classList.toggle("hidden", !D.length);
     $("t-cn-div").innerHTML = `<tr><th>Data</th><th>Pedido ML</th><th class="num">Valor</th><th>Tiny</th><th>Reclamação</th></tr>` +
-      D.map((x) => `<tr><td>${dataBr(x.data)}</td><td class="sku">${esc(x.order_id)}</td><td class="num">${brl(x.total)}</td>
+      D.map((x) => `<tr><td>${dataBr(x.data)}</td><td class="sku">${esc(x.order_id)}<small>${abrirLink(linkMlVenda(x.order_id), "abrir no ML")}</small></td><td class="num">${brl(x.total)}</td>
         <td>nº ${esc(x.numero_tiny || "")}<br><small>${esc(x.situacao_tiny || "")}</small></td><td>${esc(x.claim || "—")}</td></tr>`).join("");
   } else if (CN.canal === "Amazon") {
     const R = d.reembolsos || [];
@@ -819,13 +822,13 @@ function renderCnDev() {
       PHYSICAL_DMG: "avaria física", FUNCTIONAL_DMG: "não funciona", DIFFERENT_DESCRIPTION: "diferente do anúncio", DIFF_DESC: "diferente do anúncio",
       ITEM_MISSING: "faltando item", INCOMPLETE: "incompleto", ITEM_FAKE: "falsificado", EXPECTATION_FAILED: "não atendeu à expectativa",
       CHANGE_MIND: "desistiu", MUTUAL_AGREE: "acordo com o vendedor", USED: "usado", OTHER: "outro", NONE: "—" };
-    $("cn-dev-titulo").textContent = "Devoluções e reembolsos da Shopee";
+    $("cn-dev-titulo").innerHTML = `Devoluções e reembolsos da Shopee ${abrirLink(linkShpDev(), "abrir no Seller Center")}`;
     $("cn-dev-nota").textContent = "Primeiro as abertas (com o prazo da Shopee para responder); depois as do período da barra no topo." + (S.atualizado ? ` Atualizado em ${dataHoraBr(S.atualizado)}.` : "");
     $("cn-dev-status").innerHTML = Object.entries(S.status || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<span class="chip">${esc(ROT_SHP[k] || k)} <b>${int(v)}</b></span>`).join("");
     const prazoTxt = (p) => { if (!p) return "—"; const h = (new Date(p) - Date.now()) / 3600e3;
       return `<span class="selo ${h < 24 ? "r" : h < 72 ? "a" : "v"}">${h < 0 ? "vencido" : h < 48 ? `${Math.max(0, Math.round(h))} h` : `${Math.round(h / 24)} dias`}</span><br><small>${dataHoraBr(p)}</small>`; };
     $("t-cn-dev").innerHTML = `<tr><th>Aberta em</th><th>Pedido Shopee</th><th>Motivo</th><th>Itens</th><th class="num">Reembolso</th><th>Situação</th><th class="num">Prazo</th></tr>` +
-      (L.length ? L.map((x) => `<tr${x.aberta ? ' class="destaque-linha"' : ""}><td>${dataBr(x.criado_em)}</td><td class="sku">${esc(x.order_sn || "")}${x.numero_tiny ? `<small>Tiny nº ${esc(x.numero_tiny)}</small>` : ""}</td>
+      (L.length ? L.map((x) => `<tr${x.aberta ? ' class="destaque-linha"' : ""}><td>${dataBr(x.criado_em)}</td><td class="sku">${esc(x.order_sn || "")}${x.numero_tiny ? `<small>Tiny nº ${esc(x.numero_tiny)}</small>` : ""}${x.order_sn ? `<small>${abrirLink(linkShpDev(x.order_sn), "abrir no Seller Center")}</small>` : ""}</td>
         <td>${esc(MOT_SHP[x.motivo] || x.motivo || "")}${x.texto ? `<small>${esc(String(x.texto).slice(0, 120))}</small>` : ""}</td><td class="prod">${esc(x.itens || "")}</td>
         <td class="num">${x.valor != null ? brl(x.valor) : "—"}</td><td>${x.aberta ? '<span class="selo a">aberta</span>' : '<span class="selo n">encerrada</span>'}<br><small>${esc(ROT_SHP[x.status] || x.status || "")}</small></td>
         <td class="num">${x.aberta ? prazoTxt(x.prazo) : "—"}</td></tr>`).join("") : `<tr><td colspan="7">Nenhuma devolução no período.</td></tr>`);

@@ -485,3 +485,6 @@ button.chip.tag:hover, .chip.tag.ativo { color: #fff; background: rgba(155,123,2
 .pc-canais tr.destaque-linha .pc-cn { border-color: rgba(34,227,245,.5); color: var(--ciano); }
 #pc-canais tr.destaque-linha td { background: rgba(34,227,245,.05); }
 @media (max-width: 1000px) { .pc-grade { grid-template-columns: 1fr; } .pc-lista { position: static; max-height: 320px; } .kpis-4 { grid-template-columns: repeat(2, 1fr); } .pc-form label.larga { grid-column: auto; } }
+
+h2 .mini-link { text-transform: none; letter-spacing: 0; font-family: Inter, sans-serif; font-weight: 500; margin-left: 10px; }
+td small .mini-link { font-size: 11.5px; }
