@@ -65,6 +65,7 @@
       <button data-aba="canal" data-canal="Shopee">Shopee</button>
       <button data-aba="canal" data-canal="TikTok Shop">TikTok</button>
       <button data-aba="difal">DIFAL</button>
+      <button data-aba="vc">Nota cheia</button>
       <button data-aba="lanc">Lançamentos</button>
     </nav>
     <div class="periodos" id="periodos">
@@ -413,6 +414,56 @@
       <p class="nota" id="df-rodape"></p>
     </div>
   </main>
+
+  <!-- VALOR CHEIO (nota a partir de 2027) -->
+  <main class="conteudo hidden" id="aba-vc">
+    <div class="card">
+      <div class="linha-titulo">
+        <h2>Valor cheio do pedido · nota a partir de 2027</h2>
+        <div class="acoes">
+          <div class="periodos dre-periodos" id="vc-periodos">
+            <button type="button" data-dp="atual">Mês atual</button>
+            <div class="cal-wrap">
+              <button type="button" class="cal-btn" id="vc-btn-mes" aria-haspopup="dialog"><span>Mês</span><small id="vc-rot-mes"></small></button>
+            </div>
+            <div class="cal-wrap">
+              <button type="button" class="cal-btn" id="vc-btn-int" aria-haspopup="dialog">
+                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M7 2h2v2h6V2h2v2h3a1 1 0 0 1 1 1v15a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3V2Zm12 8H5v9h14v-9ZM5 8h14V6H5v2Z"/></svg>
+                <span>Personalizado</span><small id="vc-rot-int"></small></button>
+            </div>
+          </div>
+          <input type="hidden" id="vc-de"><input type="hidden" id="vc-ate">
+          <button id="vc-csv" class="sec">CSV por pedido</button>
+        </div>
+      </div>
+      <div class="canais-filtro" id="vc-canais" role="tablist" aria-label="Valor cheio por canal"></div>
+      <p class="nota">Valor cheio = preço de venda (antes dos descontos pagos pela plataforma: voucher, Pix, moedas) + frete pago pelo comprador + juros/taxas de parcelamento pagos pelo comprador. "Nota hoje" é o valor do Tiny. O imposto simulado aplica a alíquota efetiva de cada pedido (ICMS + DIFAL + PIS/COFINS/CBS/IBS + IPI) sobre o que entra a mais na base.</p>
+    </div>
+    <div class="kpis">
+      <div class="card kpi"><span class="rot">Nota hoje (Tiny)</span><b id="vc-nf">—</b><small id="vc-nf-s"></small></div>
+      <div class="card kpi"><span class="rot">Valor cheio</span><b id="vc-cheio">—</b><small id="vc-cheio-s"></small></div>
+      <div class="card kpi"><span class="rot">Entra a mais na nota</span><b id="vc-acr">—</b><small id="vc-acr-s"></small></div>
+      <div class="card kpi destaque"><span class="rot">Imposto a mais</span><b id="vc-imp">—</b><small id="vc-imp-s"></small></div>
+    </div>
+    <div class="card">
+      <h2>Simulador</h2>
+      <div class="sim">
+        <label>Alíquota efetiva sobre o acréscimo (%)
+          <input id="vc-aliq" type="number" step="0.1" min="0" max="100" class="vc-input">
+        </label>
+        <label>Imposto a mais nessa alíquota
+          <b id="vc-sim" class="vc-sim-res">—</b>
+        </label>
+      </div>
+      <p class="nota" id="vc-sim-nota">Comece com a alíquota efetiva atual (calculada) e troque para testar outra, por exemplo a soma de CBS + IBS que o contador indicar.</p>
+    </div>
+    <div class="card">
+      <h2>Por mês e canal</h2>
+      <div class="rolagem alta"><table class="tabela" id="t-vc"></table></div>
+      <p class="nota" id="vc-rodape"></p>
+    </div>
+  </main>
+
 
   <!-- LANÇAMENTOS -->
   <main class="conteudo hidden" id="aba-lanc">

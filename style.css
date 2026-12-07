@@ -421,3 +421,8 @@ button.chip.tag:hover, .chip.tag.ativo { color: #fff; background: rgba(155,123,2
 .pr-cad > span { display: inline-flex; flex-direction: column; gap: 2px; }
 .pr-cad > span > small:first-child { font-size: 11px; color: var(--suave); text-transform: uppercase; letter-spacing: .06em; }
 #t-custos .in-tags { min-width: 160px; }
+
+/* aba Nota cheia */
+.vc-input { width: 100%; margin-top: 6px; padding: 11px 12px; border-radius: 10px; background: rgba(4,8,18,.7); color: var(--texto); border: 1px solid var(--borda); font: 14px Inter; box-sizing: border-box; }
+.vc-sim-res { display: block; margin-top: 10px; font-size: 22px; color: var(--texto); }
+#t-vc tr.total td { border-bottom: 1px solid var(--borda); background: rgba(34,227,245,.05); }

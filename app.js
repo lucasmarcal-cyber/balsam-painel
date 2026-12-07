@@ -313,7 +313,7 @@ function trocarAba(aba, canal) {
   if (aba === "canal") CN.canal = canal || CN.canal || "Mercado Livre";
   const menu = aba === "custos" ? "produto" : aba;
   document.querySelectorAll("#abas button").forEach((b) => b.classList.toggle("ativo", b.dataset.aba === menu && (aba !== "canal" || b.dataset.canal === CN.canal)));
-  ["painel", "margem", "produto", "dre", "repasses", "canal", "difal", "lanc", "custos"].forEach((x) => $("aba-" + x).classList.toggle("hidden", x !== aba));
+  ["painel", "margem", "produto", "dre", "repasses", "canal", "difal", "vc", "lanc", "custos"].forEach((x) => $("aba-" + x).classList.toggle("hidden", x !== aba));
   $("periodos").classList.toggle("hidden", !["painel", "margem", "produto", "repasses", "canal"].includes(aba));
   window.ABA = aba;
   if (aba === "painel") aviso(window._avisoPainel || ""); else aviso("");
@@ -323,6 +323,7 @@ function trocarAba(aba, canal) {
   if (aba === "lanc") carregarLanc();
   if (aba === "repasses") carregarRepasses();
   if (aba === "difal") carregarDifal();
+  if (aba === "vc") carregarVc();
   if (aba === "canal") carregarCanal();
   if (aba === "produto") carregarProduto();
 }
@@ -1136,6 +1137,92 @@ $("df-csv").addEventListener("click", () => {
   a.download = `difal_${$("df-de").value}_${$("df-ate").value}${DF_CANAL ? "_" + DF_CANAL.replace(/\s+/g, "_") : ""}.csv`; a.click();
 });
 
+/* ---------- VALOR CHEIO (nota 2027) ---------- */
+let VC = null, VC_CANAL = "", VC_ALIQ = null;
+function vcInit() {
+  if ($("vc-de").value) return;
+  const atual = iso(new Date()).slice(0, 7), seis = somaMes(atual, -5);
+  definirPeriodoVc(seis < "2026-09" ? "2026-09" : seis, atual, "int", false);
+}
+function definirPeriodoVc(de, ate, modo, recarregar = true) {
+  if (de > ate) [de, ate] = [ate, de];
+  $("vc-de").value = de; $("vc-ate").value = ate;
+  const rot = (m) => mesRot(m + "-01");
+  $("vc-periodos").querySelector('[data-dp="atual"]').classList.toggle("ativo", modo === "atual");
+  $("vc-btn-mes").classList.toggle("ativo", modo === "mes");
+  $("vc-btn-int").classList.toggle("ativo", modo === "int");
+  $("vc-rot-mes").textContent = modo === "mes" ? rot(de) : "";
+  $("vc-rot-int").textContent = modo === "int" ? (de === ate ? rot(de) : rot(de) + " – " + rot(ate)) : "";
+  if (recarregar) carregarVc();
+}
+$("vc-periodos").querySelector('[data-dp="atual"]').addEventListener("click", () => {
+  fecharMeses(); const m = iso(new Date()).slice(0, 7); definirPeriodoVc(m, m, "atual");
+});
+$("vc-btn-mes").addEventListener("click", (e) => { e.stopPropagation(); abrirMeses("mes", $("vc-btn-mes"), "vc"); });
+$("vc-btn-int").addEventListener("click", (e) => { e.stopPropagation(); abrirMeses("int", $("vc-btn-int"), "vc"); });
+const vcDatas = () => {
+  const a = $("vc-ate").value.split("-").map(Number);
+  return { de: $("vc-de").value + "-01", ate: iso(new Date(a[0], a[1], 0)) };
+};
+async function carregarVc() {
+  vcInit();
+  const { de, ate } = vcDatas();
+  $("vc-rodape").textContent = "Carregando…";
+  const { data, error } = await sb.rpc("valor_cheio", { p_de: de, p_ate: ate, p_canal: null });
+  if (error) return ($("vc-rodape").textContent = "Erro ao carregar: " + error.message);
+  VC = data; VC_ALIQ = null; renderVc();
+}
+function renderVc() {
+  const todas = VC.linhas || [];
+  const porCanal = {};
+  todas.forEach((l) => { porCanal[l.canal] = (porCanal[l.canal] || 0) + Number(l.nf_atual || 0); });
+  const canais = Object.entries(porCanal).sort((x, y) => y[1] - x[1]);
+  const botao = (v, nome, val) => `<button data-c="${esc(v)}" class="${VC_CANAL === v ? "ativo" : ""}" role="tab" aria-selected="${VC_CANAL === v}"><b>${esc(nome)}</b><small>${brl(val)}</small></button>`;
+  $("vc-canais").innerHTML = botao("", "Todos os canais", canais.reduce((s, [, v]) => s + v, 0)) + canais.map(([g, v]) => botao(g, g, v)).join("");
+  $("vc-canais").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { if (VC_CANAL !== b.dataset.c) { VC_CANAL = b.dataset.c; VC_ALIQ = null; renderVc(); } }));
+  const L = todas.filter((l) => !VC_CANAL || l.canal === VC_CANAL);
+  const soma = (k, arr = L) => arr.reduce((s, l) => s + Number(l[k] || 0), 0);
+  const nf = soma("nf_atual"), cheio = soma("cheio"), acr = soma("acrescimo"), ia = soma("imp_atual"), is = soma("imp_sim");
+  const fr = soma("frete"), ju = soma("juros"), dp = soma("desc_plat");
+  const aliqAtual = nf ? ia / nf : 0;
+  $("vc-nf").textContent = brl(nf); $("vc-nf-s").textContent = `${int(soma("pedidos"))} pedidos · imposto ${brl(ia)}`;
+  $("vc-cheio").textContent = brl(cheio); $("vc-cheio-s").textContent = nf ? `+${pctFmt(acr / nf)} sobre a nota de hoje` : "";
+  $("vc-acr").textContent = brl(acr); $("vc-acr-s").textContent = `frete ${brl(fr)} · juros ${brl(ju)} · desc. plataforma ${brl(dp)}`;
+  $("vc-imp").textContent = brl(is - ia); $("vc-imp-s").textContent = nf ? `+${pctFmt((is - ia) / nf)} do faturamento · imposto ${pctFmt(ia / nf)} → ${pctFmt(is / nf)}` : "";
+  if (VC_ALIQ == null) VC_ALIQ = Math.round(aliqAtual * 1000) / 10;
+  $("vc-aliq").value = VC_ALIQ;
+  const simular = () => {
+    const al = (Number($("vc-aliq").value) || 0) / 100; VC_ALIQ = Number($("vc-aliq").value) || 0;
+    const extra = acr * al;
+    $("vc-sim").textContent = brl(extra);
+    $("vc-sim-nota").innerHTML = `Alíquota efetiva atual: <b>${pctFmt(aliqAtual)}</b>. Com ${pctFmt(al)} sobre ${brl(acr)} a mais de base, o imposto sobe ${brl(extra)} (${nf ? pctFmt(extra / nf) : "—"} do faturamento de hoje).`;
+  };
+  $("vc-aliq").oninput = simular; simular();
+  const cel = (v) => `<td class="num">${brl(v)}</td>`;
+  const cab = `<tr><th>Mês</th><th>Canal</th><th class="num">Pedidos</th><th class="num">Nota hoje</th><th class="num">Desc. plataforma</th><th class="num">Frete comprador</th><th class="num">Juros comprador</th><th class="num">Valor cheio</th><th class="num">A mais</th><th class="num">% a mais</th><th class="num">Imposto hoje</th><th class="num">Imposto simulado</th><th class="num">Diferença</th></tr>`;
+  const linha = (l, tot) => `<tr${tot ? ' class="total"' : ""}><td>${tot ? "<b>TOTAL</b>" : mesCurto(l.mes)}</td><td>${tot ? "" : esc(l.canal)}${!tot && l.sem_dados_completos ? `<small title="pedidos sem dados completos do canal">${int(l.sem_dados_completos)} sem dados completos</small>` : ""}</td>
+    <td class="num">${int(l.pedidos)}</td>${cel(l.nf_atual)}${cel(l.desc_plat)}${cel(l.frete)}${cel(l.juros)}${cel(l.cheio)}${cel(l.acrescimo)}
+    <td class="num">${l.nf_atual ? pctFmt(l.acrescimo / l.nf_atual) : "—"}</td>${cel(l.imp_atual)}${cel(l.imp_sim)}<td class="num"><b>${brl(l.imp_sim - l.imp_atual)}</b></td></tr>`;
+  const T = { pedidos: soma("pedidos"), nf_atual: nf, desc_plat: dp, frete: fr, juros: ju, cheio, acrescimo: acr, imp_atual: ia, imp_sim: is };
+  $("t-vc").innerHTML = cab + linha(T, true) + L.map((l) => linha(l)).join("");
+  $("vc-rodape").innerHTML = `Ainda não entra: juros de parcelamento do <b>Mercado Livre</b> (o Balsam ainda não lê os pagamentos do pedido) e todo o <b>TikTok</b> (sem integração). Shopee usa o repasse; pedidos sem repasse lido ficam com o valor do Tiny. Amazon: frete = o que o comprador pagou além do preço dos itens. Confirme com o contador o que entra na base (principalmente descontos pagos pela plataforma).`;
+}
+$("vc-csv").addEventListener("click", async () => {
+  if (!VC) return;
+  const { de, ate } = vcDatas(), rows = [];
+  for (let i = 0; ; i += 1000) {
+    const { data, error } = await sb.rpc("valor_cheio_pedidos", { p_de: de, p_ate: ate, p_canal: VC_CANAL || null }).range(i, i + 999);
+    if (error) return alert("Erro: " + error.message);
+    rows.push(...data); if (data.length < 1000) break;
+  }
+  const f = (v) => (v == null ? "" : String(v).replace(".", ","));
+  const cols = ["data_pedido", "canal", "numero", "numero_ecommerce", "valor_nf_atual", "preco_venda", "desc_plataforma", "frete_comprador", "juros_comprador", "valor_cheio", "acrescimo", "imposto_atual", "imposto_simulado", "fonte"];
+  const linhas = [cols.join(";")].concat(rows.map((r) => cols.map((c) => (["canal", "numero", "numero_ecommerce", "fonte", "data_pedido"].includes(c) ? String(r[c] ?? "") : f(r[c]))).join(";")));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["﻿" + linhas.join("\n")], { type: "text/csv;charset=utf-8" }));
+  a.download = `valor_cheio_${$("vc-de").value}_${$("vc-ate").value}${VC_CANAL ? "_" + VC_CANAL.replace(/\s+/g, "_") : ""}.csv`; a.click();
+});
+
 /* ---------- margem por venda ---------- */
 let MARGEM = [], CANAL_MARGEM = ""; // "" = todos os canais (padrão)
 const n2 = (v) => (v == null ? null : Number(v));
@@ -1366,7 +1453,7 @@ function definirPeriodoDre(de, ate, modo, recarregar = true) {
 
 /* seletor de meses (um mês ou intervalo) */
 const MP = { modo: "mes", ano: 0, ini: null, fim: null, botao: null, alvo: "dre" };
-const definirPeriodoAlvo = (de, ate, modo) => (MP.alvo === "df" ? definirPeriodoDf : definirPeriodoDre)(de, ate, modo);
+const definirPeriodoAlvo = (de, ate, modo) => ({ df: definirPeriodoDf, vc: definirPeriodoVc }[MP.alvo] || definirPeriodoDre)(de, ate, modo);
 function abrirMeses(modo, botao, alvo = "dre") {
   const pop = $("dre-pop");
   if (!pop.classList.contains("hidden") && MP.modo === modo && MP.alvo === alvo) return fecharMeses();
