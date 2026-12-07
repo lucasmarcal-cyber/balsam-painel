@@ -425,4 +425,5 @@ button.chip.tag:hover, .chip.tag.ativo { color: #fff; background: rgba(155,123,2
 /* aba Nota cheia */
 .vc-input { width: 100%; margin-top: 6px; padding: 11px 12px; border-radius: 10px; background: rgba(4,8,18,.7); color: var(--texto); border: 1px solid var(--borda); font: 14px Inter; box-sizing: border-box; }
 .vc-sim-res { display: block; margin-top: 10px; font-size: 22px; color: var(--texto); }
+#t-vc td small { display: block; color: var(--suave); font-size: 11px; margin-top: 2px; }
 #t-vc tr.total td { border-bottom: 1px solid var(--borda); background: rgba(34,227,245,.05); }

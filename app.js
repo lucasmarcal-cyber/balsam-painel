@@ -1200,7 +1200,7 @@ function renderVc() {
   $("vc-aliq").oninput = simular; simular();
   const cel = (v) => `<td class="num">${brl(v)}</td>`;
   const cab = `<tr><th>Mês</th><th>Canal</th><th class="num">Pedidos</th><th class="num">Nota hoje</th><th class="num">Desc. plataforma</th><th class="num">Frete comprador</th><th class="num">Juros comprador</th><th class="num">Valor cheio</th><th class="num">A mais</th><th class="num">% a mais</th><th class="num">Imposto hoje</th><th class="num">Imposto simulado</th><th class="num">Diferença</th></tr>`;
-  const linha = (l, tot) => `<tr${tot ? ' class="total"' : ""}><td>${tot ? "<b>TOTAL</b>" : mesCurto(l.mes)}</td><td>${tot ? "" : esc(l.canal)}${!tot && l.sem_dados_completos ? `<small title="pedidos sem dados completos do canal">${int(l.sem_dados_completos)} sem dados completos</small>` : ""}</td>
+  const linha = (l, tot) => `<tr${tot ? ' class="total"' : ""}><td>${tot ? "<b>TOTAL</b>" : mesCurto(l.mes)}</td><td>${tot ? "" : esc(l.canal)}${!tot && l.sem_dados_completos ? `<small title="pedidos sem dados completos do canal">${int(l.sem_dados_completos)} ${l.canal === "Mercado Livre" ? "sem juros (ainda não lidos)" : l.canal === "Shopee" ? "sem repasse lido" : "só com valor do Tiny"}</small>` : ""}</td>
     <td class="num">${int(l.pedidos)}</td>${cel(l.nf_atual)}${cel(l.desc_plat)}${cel(l.frete)}${cel(l.juros)}${cel(l.cheio)}${cel(l.acrescimo)}
     <td class="num">${l.nf_atual ? pctFmt(l.acrescimo / l.nf_atual) : "—"}</td>${cel(l.imp_atual)}${cel(l.imp_sim)}<td class="num"><b>${brl(l.imp_sim - l.imp_atual)}</b></td></tr>`;
   const T = { pedidos: soma("pedidos"), nf_atual: nf, desc_plat: dp, frete: fr, juros: ju, cheio, acrescimo: acr, imp_atual: ia, imp_sim: is };
