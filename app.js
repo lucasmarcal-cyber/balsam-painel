@@ -1205,7 +1205,7 @@ function renderVc() {
     <td class="num">${l.nf_atual ? pctFmt(l.acrescimo / l.nf_atual) : "—"}</td>${cel(l.imp_atual)}${cel(l.imp_sim)}<td class="num"><b>${brl(l.imp_sim - l.imp_atual)}</b></td></tr>`;
   const T = { pedidos: soma("pedidos"), nf_atual: nf, desc_plat: dp, frete: fr, juros: ju, cheio, acrescimo: acr, imp_atual: ia, imp_sim: is };
   $("t-vc").innerHTML = cab + linha(T, true) + L.map((l) => linha(l)).join("");
-  $("vc-rodape").innerHTML = `Ainda não entra: juros de parcelamento do <b>Mercado Livre</b> (o Balsam ainda não lê os pagamentos do pedido) e todo o <b>TikTok</b> (sem integração). Shopee usa o repasse; pedidos sem repasse lido ficam com o valor do Tiny. Amazon: frete = o que o comprador pagou além do preço dos itens. Confirme com o contador o que entra na base (principalmente descontos pagos pela plataforma).`;
+  $("vc-rodape").innerHTML = `<b>Mercado Livre</b>: frete pago pelo comprador + juros pagos ao Mercado Pago (cartão parcelado com juros e Mercado Crédito), lidos dos pagamentos do pedido. <b>Shopee</b>: pelo repasse; pedidos sem repasse lido ficam com o valor do Tiny. <b>Amazon</b>: frete = o que o comprador pagou além do preço dos itens. <b>TikTok</b>: ainda sem integração (só o valor do Tiny). Confirme com o contador o que entra na base (principalmente descontos pagos pela plataforma).`;
 }
 $("vc-csv").addEventListener("click", async () => {
   if (!VC) return;
