@@ -209,6 +209,7 @@ async function carregar() {
   if (window.ABA === "canal") return carregarCanal();
   if (window.ABA === "produto") return carregarProduto();
   const meu = ++REQ_ID;
+  abcCarregar("painel", null, () => meu === REQ_ID);
   const { data, error } = await sb.rpc("painel", { p_de: $("de").value, p_ate: $("ate").value });
   if (meu !== REQ_ID) return;
   if (error) {
@@ -564,17 +565,17 @@ $("btn-novo-kit").addEventListener("click", () => editarKit(null, true));
 // O que cada canal já tem integrado. "ok" = dado real; "parcial" = só pelo Tiny; "espera" = aguardando integração.
 const CANAIS = {
   "Mercado Livre": { curto: "ml", integ: { Pedidos: "ok", Taxas: "ok", "Estoque Full": "ok", Devoluções: "ok", Perguntas: "ok" },
-    subs: ["geral", "acoes", "estoque", "devolucoes", "perguntas", "qualidade"] },
+    subs: ["geral", "abc", "acoes", "estoque", "devolucoes", "perguntas", "qualidade"] },
   Amazon: { curto: "amazon", integ: { Pedidos: "ok", Taxas: "ok", "Estoque FBA": "ok", Reembolsos: "ok", Perguntas: "sem API" },
-    subs: ["geral", "acoes", "estoque", "devolucoes", "perguntas"] },
-  Shopee: { curto: "shopee", integ: { Pedidos: "parcial", Taxas: "espera", Estoque: "parcial", Devoluções: "espera", Perguntas: "espera" },
-    subs: ["geral", "acoes", "estoque", "devolucoes", "perguntas"],
-    aviso: "Integração com a Shopee em andamento: pedido de Go-Live do app \"Balsam\" enviado em 04/12 e em análise (resposta por e-mail em até 24 h). Pedidos e estoque vêm do Tiny; a margem ainda não desconta comissão, frete e cupons da Shopee, por isso aparece alta." },
+    subs: ["geral", "abc", "acoes", "estoque", "devolucoes", "perguntas"] },
+  Shopee: { curto: "shopee", integ: { Pedidos: "ok", Taxas: "ok", Estoque: "parcial", Devoluções: "ok", Perguntas: "espera" },
+    subs: ["geral", "abc", "acoes", "estoque", "devolucoes", "perguntas"],
+    aviso: "Shopee conectada em 07/12. A margem usa o repasse real da Shopee (comissão, taxas, cupom e frete) assim que o repasse do pedido é lido; antes disso o pedido aparece com o valor do Tiny." },
   "TikTok Shop": { curto: "tiktok", integ: { Pedidos: "parcial", Taxas: "espera", Estoque: "parcial", Devoluções: "espera", Perguntas: "espera" },
-    subs: ["geral", "acoes", "estoque", "devolucoes", "perguntas"],
+    subs: ["geral", "abc", "acoes", "estoque", "devolucoes", "perguntas"],
     aviso: "Integração com o TikTok Shop em andamento (aguardando o gerente de contas e o app no Partner Center). Pedidos e estoque vêm do Tiny; a margem ainda não desconta as taxas do TikTok, por isso aparece alta." },
 };
-const SUB_NOME = { geral: "Visão geral", acoes: "Ações do dia", estoque: "Estoque", devolucoes: "Devoluções e reclamações", perguntas: "Perguntas", qualidade: "Qualidade do Full" };
+const SUB_NOME = { geral: "Visão geral", abc: "Curva ABC", acoes: "Ações do dia", estoque: "Estoque", devolucoes: "Devoluções e reclamações", perguntas: "Perguntas", qualidade: "Qualidade do Full" };
 const CN = { canal: "Mercado Livre", sub: {}, dados: null, req: 0 };
 const ROT_INDISP = { damaged: "avaria", lost: "extraviado", withdrawal: "em retirada", internal_process: "processo interno",
   transfer: "em transferência", noFiscalCoverage: "sem cobertura fiscal", not_supported: "não suportado", in_transit: "em trânsito",
@@ -611,6 +612,7 @@ async function carregarCanal() {
   if (!cfg.subs.includes(cnSub())) CN.sub[CN.canal] = "geral";
   cnTrocarSub(cnSub());
   $("cn-kpis").innerHTML = `<div class="card kpi"><span class="rot">Carregando…</span><b>—</b></div>`;
+  abcCarregar("canal", CN.canal, () => req === CN.req);
   const { data, error } = await sb.rpc("canal_painel", { p_canal: CN.canal, p_de: $("de").value || null, p_ate: $("ate").value || null });
   if (req !== CN.req) return; // outra carga mais nova já começou
   if (error) {
@@ -883,6 +885,148 @@ $("cn-csv").addEventListener("click", () => {
   a.href = URL.createObjectURL(new Blob(["﻿" + linhas.join("\n")], { type: "text/csv;charset=utf-8" }));
   a.download = `estoque_${CANAIS[CN.canal].curto}.csv`; a.click();
 });
+
+/* ---------- Curva ABC (Painel geral e abas de canal) ---------- */
+// A = SKUs que somam os primeiros 80% · B = até 95% · C = últimos 5%. Margem: N = negativa, S = sem custo.
+const ABC = { painel: { curva: "fat", classe: "", busca: "", dados: null }, canal: { curva: "fat", classe: "", busca: "", dados: null } };
+const ABC_CURVAS = { fat: "Faturamento", qtd: "Unidades", margem: "Margem" };
+const ABC_CHAVE = { fat: "abc_fat", qtd: "abc_qtd", margem: "abc_margem" };
+const ABC_SELO = { A: "v", B: "a", C: "n", N: "r", S: "n" };
+const ABC_ROT = { A: "A", B: "B", C: "C", N: "Neg.", S: "s/ custo" };
+const abcSelo = (c) => `<span class="selo ${ABC_SELO[c] || "n"} abc-l">${ABC_ROT[c] || c}</span>`;
+
+function abcEsqueleto(id) {
+  const geral = id === "painel";
+  $("abc-" + id).innerHTML = `
+    <div class="card">
+      <div class="linha-titulo"><h2>Curva ABC${geral ? " · todos os canais" : ""}</h2>
+        <div class="acoes">
+          <div class="seg" data-abc-curva>${Object.entries(ABC_CURVAS).map(([k, v]) => `<button data-c="${k}">${v}</button>`).join("")}</div>
+          <input data-abc-busca placeholder="Buscar SKU ou produto…"><button data-abc-csv class="sec">Exportar CSV</button></div></div>
+      <p class="nota" data-abc-nota></p>
+      <div class="abc-res" data-abc-res></div>
+      <div class="kpis abc-kpis" data-abc-kpis></div>
+    </div>
+    <div class="card">
+      <div class="linha-titulo"><h2 data-abc-tit>SKUs</h2><div class="chips" data-abc-filtro></div></div>
+      <div class="rolagem alta"><table class="tabela" data-abc-tab></table></div>
+    </div>
+    <div class="grid-2 cn-grid">
+      <div class="card"><h2>Vende muito, lucra pouco</h2><p class="nota">Curva A em faturamento e C ou negativa em margem: revisar preço, custo, frete ou anúncio.</p><div class="rolagem"><table class="tabela" data-abc-alerta></table></div></div>
+      <div class="card"><h2>Pararam de vender</h2><p class="nota">Venderam no período anterior (mesmo nº de dias) e nada neste${geral ? "" : " canal"}. Ver estoque, anúncio pausado ou preço.</p><div class="rolagem"><table class="tabela" data-abc-parou></table></div></div>
+    </div>`;
+  const q = (s) => $("abc-" + id).querySelector(s);
+  q("[data-abc-curva]").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { ABC[id].curva = b.dataset.c; ABC[id].classe = ""; abcRender(id); }));
+  q("[data-abc-busca]").addEventListener("input", (e) => { ABC[id].busca = e.target.value; abcTabela(id); });
+  q("[data-abc-csv]").addEventListener("click", () => abcCsv(id));
+}
+
+async function abcCarregar(id, canal, valido) {
+  if (!$("abc-" + id).firstElementChild) abcEsqueleto(id);
+  const { data, error } = await sb.rpc("curva_abc", { p_de: $("de").value || null, p_ate: $("ate").value || null, p_canal: canal });
+  if (!valido()) return;
+  if (error) { $("abc-" + id).querySelector("[data-abc-nota]").innerHTML = `<span class="desce">Erro na curva ABC: ${esc(error.message)}</span>`; return; }
+  ABC[id].dados = data; abcRender(id);
+}
+
+function abcRender(id) {
+  const st = ABC[id], d = st.dados, raiz = $("abc-" + id), q = (s) => raiz.querySelector(s);
+  if (!d) return;
+  const T = d.totais || {}, R = d.resumo || {}, C = d.concentracao || {}, I = d.itens || [];
+  q("[data-abc-curva]").querySelectorAll("button").forEach((b) => b.classList.toggle("ativo", b.dataset.c === st.curva));
+  const f = (x) => new Date(x + "T12:00").toLocaleDateString("pt-BR");
+  q("[data-abc-nota]").innerHTML = `${f(d.periodo.de)} a ${f(d.periodo.ate)} · <b>A</b> = SKUs que somam os primeiros 80% · <b>B</b> = até 95% · <b>C</b> = últimos 5%. Kits e variações contam como SKU próprio. Margem sem os SKUs sem custo.`;
+  // resumo das 3 curvas
+  const totCurva = { fat: Number(T.fat) || 0, qtd: Number(T.qtd) || 0, margem: (R.margem ? ["A", "B", "C"].reduce((s, k) => s + Number(R.margem[k]?.valor || 0), 0) : 0) };
+  const fmtV = (c, v) => (c === "qtd" ? int(v) + " un." : brl(v));
+  q("[data-abc-res]").innerHTML = Object.keys(ABC_CURVAS).map((c) => {
+    const r = R[c] || {}, classes = c === "margem" ? ["A", "B", "C", "N", "S"] : ["A", "B", "C"];
+    const barra = ["A", "B", "C"].map((k) => { const p = totCurva[c] ? Number(r[k]?.valor || 0) / totCurva[c] * 100 : 0;
+      return p > 0 ? `<i class="abc-b ${k}" style="width:${p}%"></i>` : ""; }).join("");
+    const linhas = classes.filter((k) => r[k]).map((k) => {
+      const v = Number(r[k].valor || 0), p = ["A", "B", "C"].includes(k) && totCurva[c] ? ` · ${pctFmt(v / totCurva[c])}` : "";
+      return `<button class="abc-lin${st.curva === c && st.classe === k ? " ativo" : ""}" data-c="${c}" data-k="${k}">${abcSelo(k)}<span>${int(r[k].skus)} SKU${r[k].skus > 1 ? "s" : ""} · ${pctFmt(r[k].skus / (T.skus || 1))}</span><b>${fmtV(c, v)}${p}</b></button>`;
+    }).join("");
+    return `<div class="abc-curva${st.curva === c ? " ativo" : ""}"><h3>${ABC_CURVAS[c]}</h3><div class="abc-barra">${barra}</div>${linhas || '<small class="nota">sem dados</small>'}</div>`;
+  }).join("");
+  q("[data-abc-res]").querySelectorAll("[data-k]").forEach((b) => b.addEventListener("click", () => {
+    const mesmo = st.curva === b.dataset.c && st.classe === b.dataset.k;
+    st.curva = b.dataset.c; st.classe = mesmo ? "" : b.dataset.k; abcRender(id);
+  }));
+  // KPIs extras
+  const alerta = I.filter((x) => x.abc_fat === "A" && (x.abc_margem === "C" || x.abc_margem === "N"));
+  const semCusto = I.filter((x) => x.abc_margem === "S");
+  const semCustoFat = semCusto.reduce((s, x) => s + Number(x.fat || 0), 0);
+  const kpi = (rot, val, sub, cls = "") => `<div class="card kpi ${cls}"><span class="rot">${rot}</span><b>${val}</b><small>${sub}</small></div>`;
+  q("[data-abc-kpis]").innerHTML =
+      kpi("SKUs vendidos", int(T.skus), `${int(C.skus_80)} fazem 80% do faturamento`)
+    + kpi("Concentração", C.top1 != null ? pctFmt(C.top1) : "—", `no SKU nº 1 · top 10 = ${C.top10 != null ? pctFmt(C.top10) : "—"}`, C.top1 > 0.3 ? "alerta-k" : "")
+    + kpi("Margem do período", T.mc != null ? pctFmt(T.mc) : "—", `${brl(T.margem)} · fat. ${T.var_fat != null ? (T.var_fat >= 0 ? "▲ " : "▼ ") + pctFmt(Math.abs(T.var_fat)) : "—"} vs anterior`)
+    + kpi("Vende muito, lucra pouco", int(alerta.length), "SKUs curva A com margem C ou negativa", alerta.length ? "alerta-k" : "")
+    + kpi("Sem custo", int(semCusto.length), semCusto.length ? `${brl(semCustoFat)} (${pctFmt(semCustoFat / (T.fat || 1))} do fat.) fora da margem` : "todos com custo 👍", semCusto.length ? "alerta-k" : "");
+  // listas de alerta
+  q("[data-abc-alerta]").innerHTML = `<tr><th>Produto</th><th class="num">Faturamento</th><th class="num">Margem</th></tr>` +
+    (alerta.length ? alerta.map((x) => `<tr><td class="prod">${esc(x.descricao || "")}<small>${esc(x.sku)} · ${abcSelo(x.abc_fat)} fat. · ${abcSelo(x.abc_margem)} margem</small></td>
+      <td class="num">${brl(x.fat)}</td><td class="num"><span class="${x.mc < 0 ? "desce" : "alerta"}">${pctFmt(x.mc)}</span><br><small>${brl(x.margem)}</small></td></tr>`).join("")
+      : `<tr><td colspan="3">Nenhum. 👍</td></tr>`);
+  const P = d.pararam || [];
+  q("[data-abc-parou]").innerHTML = `<tr><th>Produto</th><th class="num">Unid. antes</th><th class="num">Fat. antes</th></tr>` +
+    (P.length ? P.map((x) => `<tr><td class="prod">${esc(x.descricao || "")}<small>${esc(x.sku)}</small></td><td class="num">${int(x.qtd_ant)}</td><td class="num">${brl(x.fat_ant)}</td></tr>`).join("")
+      : `<tr><td colspan="3">Nenhum. 👍</td></tr>`);
+  abcTabela(id);
+}
+
+function abcLinhas(id) {
+  const st = ABC[id], I = st.dados?.itens || [], ch = ABC_CHAVE[st.curva];
+  const b = st.busca.trim().toLowerCase();
+  let L = I.filter((x) => (!st.classe || x[ch] === st.classe) && (!b || (x.sku + " " + (x.descricao || "")).toLowerCase().includes(b)));
+  const ordem = { fat: (x) => Number(x.fat), qtd: (x) => Number(x.qtd), margem: (x) => (x.margem == null ? -1e12 : Number(x.margem)) }[st.curva];
+  return L.sort((a, z) => ordem(z) - ordem(a));
+}
+
+function abcTabela(id) {
+  const st = ABC[id], raiz = $("abc-" + id), q = (s) => raiz.querySelector(s), d = st.dados;
+  if (!d) return;
+  const geral = id === "painel", L = abcLinhas(id), ch = ABC_CHAVE[st.curva];
+  const tot = { fat: Number(d.totais.fat) || 1, qtd: Number(d.totais.qtd) || 1 };
+  const totMg = (d.itens || []).reduce((s, x) => s + (Number(x.margem) > 0 ? Number(x.margem) : 0), 0) || 1;
+  q("[data-abc-tit]").textContent = `SKUs por ${ABC_CURVAS[st.curva].toLowerCase()}` + (st.classe ? ` · curva ${ABC_ROT[st.classe]}` : "") + ` (${int(L.length)})`;
+  const classes = st.curva === "margem" ? ["A", "B", "C", "N", "S"] : ["A", "B", "C"];
+  q("[data-abc-filtro]").innerHTML = `<button class="chip${!st.classe ? " ativo" : ""}" data-k="">Todos</button>` +
+    classes.map((k) => `<button class="chip${st.classe === k ? " ativo" : ""}" data-k="${k}">${ABC_ROT[k]}</button>`).join("");
+  q("[data-abc-filtro]").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { st.classe = b.dataset.k; abcRender(id); }));
+  let acum = 0;
+  const base = st.curva === "qtd" ? tot.qtd : st.curva === "margem" ? totMg : tot.fat;
+  const valor = (x) => Number(st.curva === "qtd" ? x.qtd : st.curva === "margem" ? Math.max(0, Number(x.margem) || 0) : x.fat);
+  const canais = (pc) => Object.entries(pc || {}).sort((a, b) => b[1] - a[1]).map(([c, v]) =>
+    `<span class="abc-cn" title="${esc(c)}: ${brl(v)}"><span class="bola" style="background:${cor(c)}"></span>${esc(c.replace("Mercado Livre", "ML").replace("TikTok Shop", "TikTok"))} ${pctFmt(v / (Object.values(pc).reduce((s, y) => s + y, 0) || 1))}</span>`).join(" ");
+  q("[data-abc-tab]").innerHTML = `<tr><th class="num">#</th><th>Produto</th><th title="Curva por faturamento · unidades · margem">Fat · Un · Mg</th>
+      <th class="num">Unid.</th><th class="num">Faturamento</th><th class="num">% ${ABC_CURVAS[st.curva].toLowerCase()}</th><th class="num">% acum.</th>
+      <th class="num">Margem</th><th class="num">vs anterior</th>${geral ? "<th>Canais</th>" : ""}</tr>` +
+    (L.length ? L.map((x, i) => {
+      const p = valor(x) / base; acum += p;
+      return `<tr><td class="num">${i + 1}</td><td class="prod">${esc(x.descricao || "")}<small>${esc(x.sku)} · ${int(x.pedidos)} pedidos</small></td>
+        <td class="abc-3">${abcSelo(x.abc_fat)}${abcSelo(x.abc_qtd)}${abcSelo(x.abc_margem)}</td>
+        <td class="num">${int(x.qtd)}</td><td class="num">${brl(x.fat)}</td>
+        <td class="num">${pctFmt(p)}</td><td class="num">${st.classe || st.busca ? "—" : pctFmt(Math.min(acum, 1))}</td>
+        <td class="num">${x.mc == null ? '<span class="selo r">sem custo</span>' : `<span class="${x.mc < 0 ? "desce" : x.mc < 0.08 ? "alerta" : "sobe"}">${pctFmt(x.mc)}</span><br><small>${brl(x.margem)}</small>`}</td>
+        <td class="num">${x.var_fat == null ? '<span class="selo v">novo</span>' : `<span class="${x.var_fat >= 0 ? "sobe" : "desce"}">${x.var_fat >= 0 ? "▲" : "▼"} ${pctFmt(Math.abs(x.var_fat))}</span>`}</td>
+        ${geral ? `<td class="abc-cns">${canais(x.por_canal)}</td>` : ""}</tr>`;
+    }).join("") : `<tr><td colspan="${geral ? 10 : 9}">Nenhum SKU.</td></tr>`);
+}
+
+function abcCsv(id) {
+  const st = ABC[id], d = st.dados; if (!d) return;
+  const f = (v) => (v == null ? "" : String(v).replace(".", ","));
+  const canaisCols = id === "painel" ? ["Mercado Livre", "Amazon", "Shopee", "TikTok Shop", "Outros"] : [];
+  const linhas = [["SKU", "Produto", "Curva faturamento", "Curva unidades", "Curva margem", "Unidades", "Pedidos", "Faturamento", "% faturamento", "% acum. faturamento",
+      "Margem", "MC", "Faturamento periodo anterior", "Variacao", ...canaisCols.map((c) => "Fat. " + c)].join(";")]
+    .concat(abcLinhas(id).map((x) => [x.sku, `"${String(x.descricao || "").replace(/"/g, '""')}"`, x.abc_fat, x.abc_qtd, x.abc_margem, f(x.qtd), x.pedidos, f(x.fat),
+      f(x.pct_fat), f(x.acum_fat), f(x.margem), f(x.mc), f(x.fat_ant), f(x.var_fat), ...canaisCols.map((c) => f(x.por_canal?.[c]))].join(";")));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["﻿" + linhas.join("\n")], { type: "text/csv;charset=utf-8" }));
+  a.download = `curva_abc_${id === "painel" ? "todos" : CANAIS[CN.canal].curto}_${d.periodo.de}_${d.periodo.ate}.csv`; a.click();
+}
 
 /* ---------- Shopee: conexão da loja ---------- */
 async function processarRetornoShopee() {
