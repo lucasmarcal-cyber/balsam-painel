@@ -147,17 +147,25 @@ document.querySelectorAll("#periodos > button").forEach((b) => b.addEventListene
 /* ---------- calendário (período personalizado) ---------- */
 const CAL = { mes: null, ini: null, fim: null };
 const MESES_LONGOS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+// Os quadros (.card) têm desfoque de fundo, que cria uma camada própria: um calendário aberto dentro de um quadro
+// ficaria atrás dos quadros seguintes. Enquanto ele está aberto, todos os elementos acima dele sobem de camada.
+function popCamada(pop, aberto) {
+  (pop._camadas || []).forEach((e) => e.classList.remove("pop-aberto"));
+  pop._camadas = [];
+  if (!aberto) return;
+  for (let e = pop.parentElement; e && e !== document.body; e = e.parentElement) { e.classList.add("pop-aberto"); pop._camadas.push(e); }
+}
 function abrirCalendario() {
   CAL.ini = $("de").value || null; CAL.fim = $("ate").value || null;
   const base = new Date((CAL.fim || iso(new Date())) + "T12:00");
   CAL.mes = new Date(base.getFullYear(), base.getMonth() - 1, 1); // mostra o mês do fim e o anterior
   const pop = $("cal-pop");
   pop.style.left = "0"; pop.style.right = "auto";
-  pop.classList.remove("hidden"); $("cal-btn").setAttribute("aria-expanded", "true");
+  pop.classList.remove("hidden"); popCamada(pop, true); $("cal-btn").setAttribute("aria-expanded", "true");
   renderCalendario();
   if (innerWidth > 640 && pop.getBoundingClientRect().right > innerWidth - 12) { pop.style.left = "auto"; pop.style.right = "0"; }
 }
-function fecharCalendario() { $("cal-pop").classList.add("hidden"); $("cal-btn").setAttribute("aria-expanded", "false"); }
+function fecharCalendario() { $("cal-pop").classList.add("hidden"); popCamada($("cal-pop"), false); $("cal-btn").setAttribute("aria-expanded", "false"); }
 function renderCalendario() {
   const hojeIso = iso(new Date());
   const mes = (ref) => {
@@ -2026,13 +2034,14 @@ function abrirMeses(modo, botao, alvo = "dre") {
   MP.modo = modo; MP.botao = botao; MP.alvo = alvo;
   MP.ini = modo === "int" ? $(alvo + "-de").value : null; MP.fim = modo === "int" ? $(alvo + "-ate").value : null;
   MP.ano = Number(($(alvo + "-ate").value || iso(new Date())).slice(0, 4));
+  popCamada(pop, false);
   botao.parentElement.appendChild(pop); // abre embaixo do botão clicado
-  pop.classList.remove("hidden");
+  pop.classList.remove("hidden"); popCamada(pop, true);
   renderMeses();
   pop.style.left = "auto"; pop.style.right = "0";
   if (innerWidth > 640 && pop.getBoundingClientRect().left < 12) { pop.style.left = "0"; pop.style.right = "auto"; }
 }
-function fecharMeses() { $("dre-pop").classList.add("hidden"); }
+function fecharMeses() { $("dre-pop").classList.add("hidden"); popCamada($("dre-pop"), false); }
 function renderMeses() {
   const hoje = iso(new Date()).slice(0, 7), anoHoje = Number(hoje.slice(0, 4));
   $("dre-ano").textContent = MP.ano;

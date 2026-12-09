@@ -495,3 +495,7 @@ td small .mini-link { font-size: 11.5px; }
 #va .kpis { margin: 12px 0; }
 #va .va-sub { margin: 18px 0 8px; font-size: 14px; color: var(--suave); }
 #va td small { display: block; color: var(--suave); font-size: 11.5px; }
+
+/* calendário aberto: o quadro que o contém sobe acima dos quadros seguintes (ver popCamada no app.js) */
+.pop-aberto { position: relative; z-index: 40; }
+.topo.pop-aberto { position: sticky; }
