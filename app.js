@@ -910,6 +910,7 @@ const PC_CAMPOS = [["preco", "n", "Preço R$"], ["comissao_pct", "p", "Comissão
 const PC_FAIXA = (p) => (p < 30 ? "1" : p < 50 ? "2" : p < 79 ? "3" : p < 150 ? "4" : "5");
 const PC_FAIXA_ROT = { 1: "até R$ 30", 2: "R$ 30–50", 3: "R$ 50–79", 4: "R$ 79–150", 5: "R$ 150+" };
 function pcAcrMedia(canal, preco) {
+  if (canal === "TikTok Shop") return null; // sem integração: o Tiny não traz frete/juros do comprador
   const a = PC.par?.acrescimos?.[canal]; if (!a) return null;
   const fx = PC_FAIXA(Number(preco) || 0), b = a.faixas?.[fx];
   const usa = b && b.pedidos >= 30 ? b : a.total;
@@ -1056,7 +1057,7 @@ function pcDicas(s) {
     set("frete", m?.frete_pedido != null ? `média R$ ${pcFmtN(m.frete_pedido)}` : "sem média");
     set("ads_pct", m?.ads_pct != null ? `média ${pcFmtP(m.ads_pct)}%` : "sem média");
     const am = pcAcrMedia(c, Number(s.canais?.[c]?.preco ?? s.preco) || 0);
-    set("nota27_pct", am ? `média ${pcFmtP(am.pct)}% (${am.rot})` : "sem dados");
+    set("nota27_pct", am ? `média ${pcFmtP(am.pct)}% (${am.rot})` : "sem dados (preencha)");
     const ni = pcInp(c, "nota27_pct"); ni.placeholder = am ? pcFmtP(am.pct) : "0";
     ni.title = am ? `Frete por fora ${pcFmtP(am.frete)}% + juros/taxa ${pcFmtP(am.juros)}% do preço, média dos últimos 90 dias em ${am.pedidos} pedidos (${am.rot}). Vazio = usa essa média.` : "Sem pedidos do canal nos últimos 90 dias.";
     const pi = pcInp(c, "preco"); pi.placeholder = s.preco ? pcFmtN(s.preco) : "0,00";
