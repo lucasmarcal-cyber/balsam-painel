@@ -1132,6 +1132,9 @@ async function pcExcluir() {
 /* ---------- Curva ABC (Painel geral e abas de canal) ---------- */
 // A = SKUs que somam os primeiros 80% · B = até 95% · C = últimos 5%. Margem: N = negativa, S = sem custo.
 const ABC = { painel: { curva: "fat", classe: "", busca: "", dados: null }, canal: { curva: "fat", classe: "", busca: "", dados: null } };
+// "Por produto-base": kits cadastrados são desmontados nos componentes e espelhos do Tiny somam no produto real. Lembrado no navegador.
+let ABC_BASE = false;
+try { ABC_BASE = localStorage.getItem("balsam_abc_base") === "1"; } catch (e) { /* sem storage */ }
 const ABC_CURVAS = { fat: "Faturamento", qtd: "Unidades", margem: "Margem" };
 const ABC_CHAVE = { fat: "abc_fat", qtd: "abc_qtd", margem: "abc_margem" };
 const ABC_SELO = { A: "v", B: "a", C: "n", N: "r", S: "n" };
@@ -1144,6 +1147,7 @@ function abcEsqueleto(id) {
     <div class="card">
       <div class="linha-titulo"><h2>Curva ABC${geral ? " · todos os canais" : ""}</h2>
         <div class="acoes">
+          <div class="seg" data-abc-modo title="Por produto-base: kits e variações somam no produto real que vai dentro deles"><button data-m="0">Por SKU vendido</button><button data-m="1">Por produto-base</button></div>
           <div class="seg" data-abc-curva>${Object.entries(ABC_CURVAS).map(([k, v]) => `<button data-c="${k}">${v}</button>`).join("")}</div>
           <input data-abc-busca placeholder="Buscar SKU ou produto…"><button data-abc-csv class="sec">Exportar CSV</button></div></div>
       <p class="nota" data-abc-nota></p>
@@ -1157,16 +1161,36 @@ function abcEsqueleto(id) {
     <div class="grid-2 cn-grid">
       <div class="card"><h2>Vende muito, lucra pouco</h2><p class="nota">Curva A em faturamento e C ou negativa em margem: revisar preço, custo, frete ou anúncio.</p><div class="rolagem"><table class="tabela" data-abc-alerta></table></div></div>
       <div class="card"><h2>Pararam de vender</h2><p class="nota">Venderam no período anterior (mesmo nº de dias) e nada neste${geral ? "" : " canal"}. Ver estoque, anúncio pausado ou preço.</p><div class="rolagem"><table class="tabela" data-abc-parou></table></div></div>
-    </div>`;
+    </div>
+    <div class="card hidden" data-abc-nd-card>
+      <div class="linha-titulo"><h2>Kits que não foram desmontados</h2><button class="sec" data-abc-ir-kits>Abrir Kits e variações</button></div>
+      <p class="nota">Vendidos no período, mas sem composição em Produto → Cadastro, custos e tags → Kits e variações. Por isso aparecem como SKU próprio na visão por produto-base. Cadastre a composição para somarem no produto certo.</p>
+      <div class="rolagem"><table class="tabela" data-abc-nd></table></div>
+    </div>
+    ${geral ? `<div class="card" data-abc-par-card>
+      <div class="linha-titulo"><h2 data-abc-par-tit>Estoque parado</h2><button class="sec" data-abc-par-csv>Exportar CSV</button></div>
+      <p class="nota">Só produtos com estoque físico no Tiny e nenhuma venda no período em nenhum canal, nem direta, nem dentro de kit. Kits e variações de quantidade ficam de fora porque o saldo deles é calculado pelo Tiny a partir do produto real.</p>
+      <div class="rolagem alta"><table class="tabela" data-abc-par></table></div>
+    </div>` : ""}`;
   const q = (s) => $("abc-" + id).querySelector(s);
   q("[data-abc-curva]").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { ABC[id].curva = b.dataset.c; ABC[id].classe = ""; abcRender(id); }));
   q("[data-abc-busca]").addEventListener("input", (e) => { ABC[id].busca = e.target.value; abcTabela(id); });
   q("[data-abc-csv]").addEventListener("click", () => abcCsv(id));
+  q("[data-abc-modo]").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+    const novo = b.dataset.m === "1"; if (novo === ABC_BASE) return;
+    ABC_BASE = novo; try { localStorage.setItem("balsam_abc_base", novo ? "1" : "0"); } catch (e) { /* sem storage */ }
+    ABC[id].classe = "";
+    ["painel", "canal"].forEach((k) => { if (ABC[k].carregado) abcCarregar(k, ABC[k].canalAtual, () => true); });
+  }));
+  q("[data-abc-ir-kits]").addEventListener("click", () => trocarAba("custos"));
+  if (geral) q("[data-abc-par-csv]").addEventListener("click", () => abcParadosCsv());
 }
 
 async function abcCarregar(id, canal, valido) {
   if (!$("abc-" + id).firstElementChild) abcEsqueleto(id);
-  const { data, error } = await sb.rpc("curva_abc", { p_de: $("de").value || null, p_ate: $("ate").value || null, p_canal: canal });
+  ABC[id].canalAtual = canal; ABC[id].carregado = true;
+  $("abc-" + id).querySelectorAll("[data-abc-modo] button").forEach((b) => b.classList.toggle("ativo", (b.dataset.m === "1") === ABC_BASE));
+  const { data, error } = await sb.rpc("curva_abc", { p_de: $("de").value || null, p_ate: $("ate").value || null, p_canal: canal, p_base: ABC_BASE });
   if (!valido()) return;
   if (error) { $("abc-" + id).querySelector("[data-abc-nota]").innerHTML = `<span class="desce">Erro na curva ABC: ${esc(error.message)}</span>`; return; }
   ABC[id].dados = data; abcRender(id);
@@ -1178,7 +1202,10 @@ function abcRender(id) {
   const T = d.totais || {}, R = d.resumo || {}, C = d.concentracao || {}, I = d.itens || [];
   q("[data-abc-curva]").querySelectorAll("button").forEach((b) => b.classList.toggle("ativo", b.dataset.c === st.curva));
   const f = (x) => new Date(x + "T12:00").toLocaleDateString("pt-BR");
-  q("[data-abc-nota]").innerHTML = `${f(d.periodo.de)} a ${f(d.periodo.ate)} · <b>A</b> = SKUs que somam os primeiros 80% · <b>B</b> = até 95% · <b>C</b> = últimos 5%. Kits e variações contam como SKU próprio. Margem sem os SKUs sem custo.`;
+  q("[data-abc-modo]").querySelectorAll("button").forEach((b) => b.classList.toggle("ativo", (b.dataset.m === "1") === !!d.base));
+  q("[data-abc-nota]").innerHTML = `${f(d.periodo.de)} a ${f(d.periodo.ate)} · <b>A</b> = SKUs que somam os primeiros 80% · <b>B</b> = até 95% · <b>C</b> = últimos 5%. ` +
+    (d.base ? `<b>Por produto-base:</b> cada kit cadastrado é desmontado nos componentes (unidades × quantidade no kit; faturamento e margem divididos pelo custo de cada componente) e variações com o mesmo estoque somam no produto real. ${brl(T.fat_via_kit || 0)} do faturamento veio de kits. Total igual ao da visão por SKU.`
+            : "Kits e variações contam como SKU próprio (troque para <b>Por produto-base</b> para somar no produto que vai dentro).") + " Margem sem os SKUs sem custo.";
   // resumo das 3 curvas
   const totCurva = { fat: Number(T.fat) || 0, qtd: Number(T.qtd) || 0, margem: (R.margem ? ["A", "B", "C"].reduce((s, k) => s + Number(R.margem[k]?.valor || 0), 0) : 0) };
   const fmtV = (c, v) => (c === "qtd" ? int(v) + " un." : brl(v));
@@ -1216,7 +1243,35 @@ function abcRender(id) {
   q("[data-abc-parou]").innerHTML = `<tr><th>Produto</th><th class="num">Unid. antes</th><th class="num">Fat. antes</th></tr>` +
     (P.length ? P.map((x) => `<tr><td class="prod">${esc(x.descricao || "")}<small>${esc(x.sku)}</small></td><td class="num">${int(x.qtd_ant)}</td><td class="num">${brl(x.fat_ant)}</td></tr>`).join("")
       : `<tr><td colspan="3">Nenhum. 👍</td></tr>`);
+  const ND = d.nao_desmontados || [];
+  q("[data-abc-nd-card]").classList.toggle("hidden", !d.base || !ND.length);
+  q("[data-abc-nd]").innerHTML = `<tr><th>Kit vendido</th><th class="num">Unid.</th><th class="num">Faturamento</th><th>Provável produto-base</th></tr>` +
+    ND.map((x) => `<tr><td class="prod">${esc(x.descricao || "")}<small>${esc(x.sku)}</small></td><td class="num">${int(x.qtd)}</td><td class="num">${brl(x.fat)}</td>
+      <td>${x.sugestao ? esc(x.sugestao) : "—"}<br><small class="nota">${esc(x.motivo || "")}</small></td></tr>`).join("");
+  if (id === "painel") abcParados(d);
   abcTabela(id);
+}
+
+function abcParados(d) {
+  const raiz = $("abc-painel"), q = (s) => raiz.querySelector(s), P = d.parados || [];
+  const valor = P.reduce((s, x) => s + (Number(x.valor) || 0), 0), semCusto = P.filter((x) => x.custo == null).length;
+  q("[data-abc-par-tit]").textContent = `Estoque parado · ${int(P.length)} produto${P.length === 1 ? "" : "s"} · ${brl(valor)} em custo` + (semCusto ? ` (+${semCusto} sem custo cadastrado)` : "");
+  const f = (x) => new Date(x + "T12:00").toLocaleDateString("pt-BR");
+  q("[data-abc-par]").innerHTML = `<tr><th>Produto</th><th class="num">Estoque</th><th class="num">Custo un.</th><th class="num">Valor parado</th><th>Última venda</th></tr>` +
+    (P.length ? P.map((x) => `<tr><td class="prod">${esc(x.nome || "")}<small>${esc(x.sku)}</small></td><td class="num">${int(x.saldo)}</td>
+      <td class="num">${x.custo == null ? '<span class="selo n">sem custo</span>' : brl(x.custo)}</td><td class="num">${x.valor == null ? "—" : brl(x.valor)}</td>
+      <td>${x.ultima_venda ? `${f(x.ultima_venda)}<br><small class="nota">há ${int(x.dias_sem_venda)} dias</small>` : '<span class="nota">sem venda desde 01/09/2026</span>'}</td></tr>`).join("")
+      : `<tr><td colspan="5">Nenhum produto parado no período. 👍</td></tr>`);
+}
+
+function abcParadosCsv() {
+  const d = ABC.painel.dados; if (!d) return;
+  const f = (v) => (v == null ? "" : String(v).replace(".", ","));
+  const linhas = [["SKU", "Produto", "Estoque", "Custo unitario", "Valor parado", "Ultima venda", "Dias sem venda"].join(";")]
+    .concat((d.parados || []).map((x) => [x.sku, `"${String(x.nome || "").replace(/"/g, '""')}"`, f(x.saldo), f(x.custo), f(x.valor), x.ultima_venda || "", x.dias_sem_venda ?? ""].join(";")));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + linhas.join("\n")], { type: "text/csv;charset=utf-8" }));
+  a.download = `estoque_parado_${d.periodo.de}_${d.periodo.ate}.csv`; a.click();
 }
 
 function abcLinhas(id) {
@@ -1233,7 +1288,7 @@ function abcTabela(id) {
   const geral = id === "painel", L = abcLinhas(id), ch = ABC_CHAVE[st.curva];
   const tot = { fat: Number(d.totais.fat) || 1, qtd: Number(d.totais.qtd) || 1 };
   const totMg = (d.itens || []).reduce((s, x) => s + (Number(x.margem) > 0 ? Number(x.margem) : 0), 0) || 1;
-  q("[data-abc-tit]").textContent = `SKUs por ${ABC_CURVAS[st.curva].toLowerCase()}` + (st.classe ? ` · curva ${ABC_ROT[st.classe]}` : "") + ` (${int(L.length)})`;
+  q("[data-abc-tit]").textContent = `${d.base ? "Produtos-base" : "SKUs"} por ${ABC_CURVAS[st.curva].toLowerCase()}` + (st.classe ? ` · curva ${ABC_ROT[st.classe]}` : "") + ` (${int(L.length)})`;
   const classes = st.curva === "margem" ? ["A", "B", "C", "N", "S"] : ["A", "B", "C"];
   q("[data-abc-filtro]").innerHTML = `<button class="chip${!st.classe ? " ativo" : ""}" data-k="">Todos</button>` +
     classes.map((k) => `<button class="chip${st.classe === k ? " ativo" : ""}" data-k="${k}">${ABC_ROT[k]}</button>`).join("");
@@ -1250,7 +1305,7 @@ function abcTabela(id) {
       const p = valor(x) / base; acum += p;
       return `<tr><td class="num">${i + 1}</td><td class="prod">${esc(x.descricao || "")}<small>${esc(x.sku)} · ${int(x.pedidos)} pedidos</small></td>
         <td class="abc-3">${abcSelo(x.abc_fat)}${abcSelo(x.abc_qtd)}${abcSelo(x.abc_margem)}</td>
-        <td class="num">${int(x.qtd)}</td><td class="num">${brl(x.fat)}</td>
+        <td class="num">${int(x.qtd)}${Number(x.qtd_via_kit) > 0 ? `<br><small>${int(x.qtd_via_kit)} em kits</small>` : ""}</td><td class="num">${brl(x.fat)}${Number(x.fat_via_kit) > 0 ? `<br><small>${pctFmt(x.fat_via_kit / (x.fat || 1))} via kit</small>` : ""}</td>
         <td class="num">${pctFmt(p)}</td><td class="num">${st.classe || st.busca ? "—" : pctFmt(Math.min(acum, 1))}</td>
         <td class="num">${x.mc == null ? '<span class="selo r">sem custo</span>' : `<span class="${x.mc < 0 ? "desce" : x.mc < 0.08 ? "alerta" : "sobe"}">${pctFmt(x.mc)}</span><br><small>${brl(x.margem)}</small>`}</td>
         <td class="num">${x.var_fat == null ? '<span class="selo v">novo</span>' : `<span class="${x.var_fat >= 0 ? "sobe" : "desce"}">${x.var_fat >= 0 ? "▲" : "▼"} ${pctFmt(Math.abs(x.var_fat))}</span>`}</td>
@@ -1263,12 +1318,12 @@ function abcCsv(id) {
   const f = (v) => (v == null ? "" : String(v).replace(".", ","));
   const canaisCols = id === "painel" ? ["Mercado Livre", "Amazon", "Shopee", "TikTok Shop", "Outros"] : [];
   const linhas = [["SKU", "Produto", "Curva faturamento", "Curva unidades", "Curva margem", "Unidades", "Pedidos", "Faturamento", "% faturamento", "% acum. faturamento",
-      "Margem", "MC", "Faturamento periodo anterior", "Variacao", ...canaisCols.map((c) => "Fat. " + c)].join(";")]
+      "Margem", "MC", "Faturamento periodo anterior", "Variacao", "Fat. via kit", "Unid. via kit", ...canaisCols.map((c) => "Fat. " + c)].join(";")]
     .concat(abcLinhas(id).map((x) => [x.sku, `"${String(x.descricao || "").replace(/"/g, '""')}"`, x.abc_fat, x.abc_qtd, x.abc_margem, f(x.qtd), x.pedidos, f(x.fat),
-      f(x.pct_fat), f(x.acum_fat), f(x.margem), f(x.mc), f(x.fat_ant), f(x.var_fat), ...canaisCols.map((c) => f(x.por_canal?.[c]))].join(";")));
+      f(x.pct_fat), f(x.acum_fat), f(x.margem), f(x.mc), f(x.fat_ant), f(x.var_fat), f(x.fat_via_kit), f(x.qtd_via_kit), ...canaisCols.map((c) => f(x.por_canal?.[c]))].join(";")));
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["﻿" + linhas.join("\n")], { type: "text/csv;charset=utf-8" }));
-  a.download = `curva_abc_${id === "painel" ? "todos" : CANAIS[CN.canal].curto}_${d.periodo.de}_${d.periodo.ate}.csv`; a.click();
+  a.download = `curva_abc_${d.base ? "base_" : ""}${id === "painel" ? "todos" : CANAIS[CN.canal].curto}_${d.periodo.de}_${d.periodo.ate}.csv`; a.click();
 }
 
 /* ---------- Shopee: conexão da loja ---------- */
@@ -2081,9 +2136,10 @@ function renderFixas() {
   $("t-fixas").innerHTML = `<tr><th>Descrição</th><th class="num">Valor / mês</th><th>Início</th><th>Fim</th><th>Situação</th><th class="so-admin"></th></tr>` +
     (FIXAS.length ? FIXAS.map((x) => `<tr><td>${esc(x.descricao)}</td><td class="num">${brl(x.valor_mensal)}</td><td>${fmtMes(x.mes_inicio)}</td><td>${x.mes_fim ? fmtMes(x.mes_fim) : "sem fim"}</td>
       <td>${ativa(x) ? '<span class="selo v">ativa</span>' : x.mes_inicio > hoje ? '<span class="selo a">futura</span>' : '<span class="selo n">encerrada</span>'}</td>
-      <td class="so-admin" style="white-space:nowrap">${!x.mes_fim ? `<button class="sec mini" data-enc="${x.id}">Encerrar</button> ` : ""}<button class="sec mini perigo" data-delf="${x.id}">Excluir</button></td></tr>`).join("")
+      <td class="so-admin" style="white-space:nowrap">${!x.mes_fim ? `<button class="sec mini" data-enc="${x.id}">Encerrar</button> ` : ""}<button class="sec mini" data-edf="${x.id}">Editar</button> <button class="sec mini perigo" data-delf="${x.id}">Excluir</button></td></tr>`).join("")
       : `<tr><td colspan="6">Nenhuma despesa fixa lançada ainda. Comece pelas maiores: aluguel, salários, contador, sistemas.</td></tr>`);
   $("t-fixas").querySelectorAll("[data-enc]").forEach((b) => b.addEventListener("click", () => encerrarFixa(Number(b.dataset.enc))));
+  $("t-fixas").querySelectorAll("[data-edf]").forEach((b) => b.addEventListener("click", () => editarFixa(Number(b.dataset.edf))));
   $("t-fixas").querySelectorAll("[data-delf]").forEach((b) => b.addEventListener("click", () => excluir("despesas_fixas", Number(b.dataset.delf), "esta despesa fixa")));
 }
 
@@ -2102,8 +2158,37 @@ async function excluir(tabela, id, nome) {
   if (!confirm(`Excluir ${nome}? Isso não pode ser desfeito.`)) return;
   const { error } = await sb.from(tabela).delete().eq("id", id);
   if (error) return msgLanc("Erro ao excluir: " + esc(error.message));
+  if (tabela === "despesas_fixas" && FX_ED === id) modoFx(null);
+  if (tabela === "despesas_mes" && DM_ED === id) modoDm(null);
   msgLanc("✔ Excluído.", true); carregarLanc();
 }
+
+// Editar lançamento: os dados sobem para o formulário e o botão vira "Salvar alteração".
+let FX_ED = null, DM_ED = null;
+const valBR = (v) => N(v).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function modoFx(id) {
+  FX_ED = id; $("fx-add").textContent = id ? "Salvar alteração" : "+ Adicionar"; $("fx-cancel").classList.toggle("hidden", !id);
+  if (!id) { $("fx-desc").value = ""; $("fx-val").value = ""; $("fx-fim").value = ""; }
+}
+function modoDm(id) {
+  DM_ED = id; $("dm-add").textContent = id ? "Salvar alteração" : "+ Adicionar"; $("dm-cancel").classList.toggle("hidden", !id);
+  if (!id) { $("dm-desc").value = ""; $("dm-val").value = ""; }
+}
+function editarFixa(id) {
+  const x = FIXAS.find((f) => f.id === id); if (!x) return;
+  $("fx-desc").value = x.descricao; $("fx-val").value = valBR(x.valor_mensal);
+  $("fx-ini").value = x.mes_inicio.slice(0, 7); $("fx-fim").value = x.mes_fim ? x.mes_fim.slice(0, 7) : "";
+  modoFx(id); $("fx-desc").scrollIntoView({ behavior: "smooth", block: "center" }); $("fx-desc").focus();
+  msgLanc(`Editando "${esc(x.descricao)}". Altere os campos e clique em <b>Salvar alteração</b>.`, true);
+}
+function editarDesp(id) {
+  const x = DESP.find((f) => f.id === id); if (!x) return;
+  $("dm-data").value = x.data; $("dm-desc").value = x.descricao; $("dm-val").value = valBR(x.valor);
+  modoDm(id); $("dm-desc").scrollIntoView({ behavior: "smooth", block: "center" }); $("dm-desc").focus();
+  msgLanc(`Editando "${esc(x.descricao)}". Altere os campos e clique em <b>Salvar alteração</b>.`, true);
+}
+$("fx-cancel").addEventListener("click", () => { modoFx(null); msgLanc(""); });
+$("dm-cancel").addEventListener("click", () => { modoDm(null); msgLanc(""); });
 
 $("fx-add").addEventListener("click", async () => {
   const descricao = $("fx-desc").value.trim(), valor = parseBR($("fx-val").value), ini = $("fx-ini").value, fim = $("fx-fim").value;
@@ -2111,9 +2196,12 @@ $("fx-add").addEventListener("click", async () => {
   if (!valor || valor <= 0) return msgLanc("Informe o valor por mês (ex.: 3.500,00).");
   if (!ini) return msgLanc("Informe o mês de início.");
   if (fim && fim < ini) return msgLanc("O mês de fim não pode ser antes do início.");
-  const { error } = await sb.from("despesas_fixas").insert({ descricao, valor_mensal: valor, mes_inicio: ini + "-01", mes_fim: fim ? fim + "-01" : null });
+  const reg = { descricao, valor_mensal: valor, mes_inicio: ini + "-01", mes_fim: fim ? fim + "-01" : null };
+  const editando = FX_ED;
+  const { error } = editando ? await sb.from("despesas_fixas").update(reg).eq("id", editando) : await sb.from("despesas_fixas").insert(reg);
   if (error) return msgLanc("Erro ao salvar: " + esc(error.message));
-  $("fx-desc").value = ""; $("fx-val").value = ""; $("fx-fim").value = "";
+  modoFx(null);
+  if (editando) { msgLanc(`✔ "${esc(descricao)}" alterada: ${brl(valor)}/mês, de ${mesRot(ini + "-01")} ${fim ? "a " + mesRot(fim + "-01") : "sem fim"}.`, true); return carregarLanc(); }
   msgLanc(`✔ "${esc(descricao)}" lançada: ${brl(valor)}/mês a partir de ${mesRot(ini + "-01")}.`, true); carregarLanc();
 });
 
@@ -2121,8 +2209,9 @@ function renderDesp() {
   $("dm-total").textContent = "Total: " + brl(DESP.reduce((s, x) => s + N(x.valor), 0));
   $("t-desp").innerHTML = `<tr><th>Data</th><th>Descrição</th><th class="num">Valor</th><th class="so-admin"></th></tr>` +
     (DESP.length ? DESP.map((x) => `<tr><td>${new Date(x.data + "T12:00").toLocaleDateString("pt-BR")}</td><td>${esc(x.descricao)}</td><td class="num">${brl(x.valor)}</td>
-      <td class="so-admin"><button class="sec mini perigo" data-deld="${x.id}">Excluir</button></td></tr>`).join("")
+      <td class="so-admin" style="white-space:nowrap"><button class="sec mini" data-edd="${x.id}">Editar</button> <button class="sec mini perigo" data-deld="${x.id}">Excluir</button></td></tr>`).join("")
       : `<tr><td colspan="4">Nenhuma despesa avulsa neste mês.</td></tr>`);
+  $("t-desp").querySelectorAll("[data-edd]").forEach((b) => b.addEventListener("click", () => editarDesp(Number(b.dataset.edd))));
   $("t-desp").querySelectorAll("[data-deld]").forEach((b) => b.addEventListener("click", () => excluir("despesas_mes", Number(b.dataset.deld), "esta despesa")));
 }
 $("dm-filtro").addEventListener("change", carregarLanc);
@@ -2131,10 +2220,12 @@ $("dm-add").addEventListener("click", async () => {
   if (!data) return msgLanc("Informe a data.");
   if (!descricao) return msgLanc("Informe a descrição.");
   if (!valor || valor <= 0) return msgLanc("Informe o valor (ex.: 850,00).");
-  const { error } = await sb.from("despesas_mes").insert({ data, descricao, valor });
+  const editando = DM_ED;
+  const { error } = editando ? await sb.from("despesas_mes").update({ data, descricao, valor }).eq("id", editando) : await sb.from("despesas_mes").insert({ data, descricao, valor });
   if (error) return msgLanc("Erro ao salvar: " + esc(error.message));
-  $("dm-desc").value = ""; $("dm-val").value = "";
+  modoDm(null);
   $("dm-filtro").value = data.slice(0, 7);
+  if (editando) { msgLanc(`✔ "${esc(descricao)}" alterada: ${brl(valor)} em ${new Date(data + "T12:00").toLocaleDateString("pt-BR")}.`, true); return carregarLanc(); }
   msgLanc(`✔ "${esc(descricao)}" lançada: ${brl(valor)} em ${new Date(data + "T12:00").toLocaleDateString("pt-BR")}.`, true); carregarLanc();
 });
 

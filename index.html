@@ -529,13 +529,14 @@
     <p id="lanc-msg" class="nota"></p>
     <div class="card">
       <div class="linha-titulo"><h2>Despesas fixas (todo mês)</h2><b id="fx-total" class="total-dir"></b></div>
-      <p class="nota">Aluguel, salários, contador, sistemas… Entram na DRE em todos os meses entre o início e o fim (fim vazio = continua). Para mudar um valor, encerre o antigo no mês anterior e lance o novo — assim o histórico fica certo.</p>
+      <p class="nota">Aluguel, salários, contador, sistemas… Entram na DRE em todos os meses entre o início e o fim (fim vazio = continua). Use <b>Editar</b> para corrigir um lançamento errado. Se o valor mudou de verdade (ex.: reajuste do aluguel), prefira <b>Encerrar</b> o antigo no mês anterior e lançar o novo — assim os meses passados da DRE continuam com o valor antigo.</p>
       <div class="form-linha so-admin">
         <input id="fx-desc" placeholder="Descrição (ex.: Aluguel galpão)">
         <input id="fx-val" placeholder="Valor por mês" inputmode="decimal">
         <label class="mes">início <input type="month" id="fx-ini"></label>
         <label class="mes">fim <input type="month" id="fx-fim"></label>
         <button id="fx-add">+ Adicionar</button>
+        <button id="fx-cancel" class="sec hidden">Cancelar</button>
       </div>
       <div class="rolagem"><table class="tabela" id="t-fixas"></table></div>
     </div>
@@ -548,6 +549,7 @@
         <input id="dm-desc" placeholder="Descrição">
         <input id="dm-val" placeholder="Valor" inputmode="decimal">
         <button id="dm-add">+ Adicionar</button>
+        <button id="dm-cancel" class="sec hidden">Cancelar</button>
       </div>
       <div class="rolagem"><table class="tabela" id="t-desp"></table></div>
     </div>
