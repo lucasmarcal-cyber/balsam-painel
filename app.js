@@ -115,6 +115,7 @@ async function abrirPainel() {
   $("tela-login").classList.add("hidden");
   $("tela-painel").classList.remove("hidden");
   window.EH_ADMIN = perfil.papel === "admin";
+  window.EH_ATIVO = true; // funcionários também registram recebimento e conferência de devoluções
   document.body.classList.toggle("leitura", !window.EH_ADMIN);
   if (await processarRetornoShopee()) { /* abriu a aba Shopee */ }
   else if (!(await processarRetornoAds())) {
@@ -322,7 +323,7 @@ function trocarAba(aba, canal) {
   if (aba === "canal") CN.canal = canal || CN.canal || "Mercado Livre";
   const menu = aba === "custos" ? "produto" : aba;
   document.querySelectorAll("#abas button").forEach((b) => b.classList.toggle("ativo", b.dataset.aba === menu && (aba !== "canal" || b.dataset.canal === CN.canal)));
-  ["painel", "margem", "produto", "dre", "repasses", "canal", "difal", "vc", "simul", "lanc", "custos"].forEach((x) => $("aba-" + x).classList.toggle("hidden", x !== aba));
+  ["painel", "margem", "produto", "dre", "repasses", "canal", "difal", "vc", "simul", "lanc", "custos", "dev"].forEach((x) => $("aba-" + x).classList.toggle("hidden", x !== aba));
   $("periodos").classList.toggle("hidden", !["painel", "margem", "produto", "repasses", "canal"].includes(aba));
   window.ABA = aba;
   if (aba === "painel") aviso(window._avisoPainel || ""); else aviso("");
@@ -336,6 +337,7 @@ function trocarAba(aba, canal) {
   if (aba === "simul") carregarSimul();
   if (aba === "canal") carregarCanal();
   if (aba === "produto") carregarProduto();
+  if (aba === "dev") carregarDev();
 }
 document.querySelectorAll("#abas button").forEach((b) => b.addEventListener("click", () => trocarAba(b.dataset.aba, b.dataset.canal)));
 document.querySelectorAll(".pr-subabas [data-ir]").forEach((b) => b.addEventListener("click", () => trocarAba(b.dataset.ir)));
@@ -1261,8 +1263,13 @@ function abcRender(id) {
       kpi("SKUs vendidos", int(T.skus), `${int(C.skus_80)} fazem 80% do faturamento`)
     + kpi("Concentração", C.top1 != null ? pctFmt(C.top1) : "—", `no SKU nº 1 · top 10 = ${C.top10 != null ? pctFmt(C.top10) : "—"}`, C.top1 > 0.3 ? "alerta-k" : "")
     + kpi("Margem do período", T.mc != null ? pctFmt(T.mc) : "—", `${brl(T.margem)} · fat. ${T.var_fat != null ? (T.var_fat >= 0 ? "▲ " : "▼ ") + pctFmt(Math.abs(T.var_fat)) : "—"} vs anterior`)
-    + kpi("Vende muito, lucra pouco", int(alerta.length), "SKUs curva A com margem C ou negativa", alerta.length ? "alerta-k" : "")
+    + kpi("Vende muito, lucra pouco", int(alerta.length), alerta.length ? "SKUs curva A com margem C ou negativa · clique para ver" : "SKUs curva A com margem C ou negativa", (alerta.length ? "alerta-k " : "") + "clicavel\" data-abc-ir=\"alerta")
     + kpi("Sem custo", int(semCusto.length), semCusto.length ? `${brl(semCustoFat)} (${pctFmt(semCustoFat / (T.fat || 1))} do fat.) fora da margem` : "todos com custo 👍", semCusto.length ? "alerta-k" : "");
+  q("[data-abc-kpis]").querySelectorAll('[data-abc-ir="alerta"]').forEach((k) => k.addEventListener("click", () => {
+    const card = q("[data-abc-alerta]").closest(".card");
+    card.scrollIntoView({ behavior: "smooth", block: "center" });
+    card.classList.remove("realce-flash"); void card.offsetWidth; card.classList.add("realce-flash");
+  }));
   // listas de alerta
   q("[data-abc-alerta]").innerHTML = `<tr><th>Produto</th><th class="num">Faturamento</th><th class="num">Margem</th></tr>` +
     (alerta.length ? alerta.map((x) => `<tr><td class="prod">${esc(x.descricao || "")}<small>${esc(x.sku)} · ${abcSelo(x.abc_fat)} fat. · ${abcSelo(x.abc_margem)} margem</small></td>
@@ -1795,6 +1802,149 @@ $("va-csv").addEventListener("click", () => {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["\ufeff" + linhas.join("\n")], { type: "text/csv;charset=utf-8" }));
   a.download = `frete_juros_comprador_${d.de}_${d.ate}_${VA.ag}${VA.canal ? "_" + VA.canal.replace(/\s+/g, "_") : ""}.csv`; a.click();
+});
+
+/* ---------- DEVOLUÇÕES (acompanhamento) ---------- */
+const DV = { dados: null, per: "90", canal: "", sit: "abertas", busca: "", form: null };
+const DV_SIT = {
+  a_caminho: ["A caminho", "a"], chegou: ["Chegou · conferir", "r"], confirmar: ["Confirmar se voltou", "a"],
+  sem_retorno: ["Não volta · perda", "r"], conferida: ["Conferida", "v"], canal: ["Voltou ao Full/FBA", "n"],
+  andamento: ["Em andamento no canal", "n"], cancelada: ["Cancelada", "n"],
+};
+const DV_MOTIVO = { NOT_RECEIPT: "não recebeu", CHANGE_MIND: "desistiu", DAMAGED_OTHERS: "chegou danificado", ITEM_DAMAGED: "chegou danificado",
+  WRONG_ITEM: "item errado", ITEM_MISSING: "faltando item", DIFFERENT_DESCRIPTION: "diferente do anúncio", FUNCTIONAL_DAMAGE: "com defeito",
+  NON_RECEIPT: "não recebeu", ITEM_WRONGDAMAGED: "errado ou danificado", PHYSICAL_DMG: "danificado" };
+const DV_PERDAS = ["Quebrado / danificado", "Faltando peça", "Usado / sujo", "Não é o nosso produto", "Vencido", "Outro"];
+const dvData = (x) => (x ? new Date(String(x).length <= 10 ? x + "T12:00" : x).toLocaleDateString("pt-BR") : "—");
+
+$("dv-per").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { DV.per = b.dataset.p; carregarDev(); }));
+$("dv-busca").addEventListener("input", (e) => { DV.busca = e.target.value; renderDev(); });
+
+async function carregarDev() {
+  $("dv-per").querySelectorAll("button").forEach((b) => b.classList.toggle("ativo", b.dataset.p === DV.per));
+  const hoje = new Date(), de = new Date(hoje); de.setDate(de.getDate() - Number(DV.per) + 1);
+  $("dv-msg").textContent = "Carregando…";
+  const { data, error } = await sb.rpc("devolucoes_painel", { p_de: iso(de), p_ate: iso(hoje) });
+  if (error) return ($("dv-msg").innerHTML = `<span class="desce">Erro ao carregar: ${esc(error.message)}</span>`);
+  DV.dados = data; $("dv-msg").textContent = ""; renderDev();
+}
+
+function dvLinhaBase() {
+  const b = DV.busca.trim().toLowerCase();
+  return (DV.dados?.itens || []).filter((x) => (!DV.canal || x.canal === DV.canal)
+    && (!b || [x.numero_tiny, x.numero_ecommerce, x.ref, ...(x.itens || []).map((i) => i.sku + " " + i.descricao)].join(" ").toLowerCase().includes(b)));
+}
+function dvFiltroSit(x) {
+  const s = DV.sit;
+  if (s === "abertas") return ["a_caminho", "chegou", "confirmar"].includes(x.situacao);
+  if (s === "nf") return x.nf_pendente && x.situacao !== "andamento";
+  if (s === "todas") return x.situacao !== "cancelada";
+  return x.situacao === s;
+}
+
+function renderDev() {
+  const L0 = dvLinhaBase();
+  // canais
+  const cont = {}; (DV.dados?.itens || []).forEach((x) => { if (x.situacao !== "cancelada") cont[x.canal] = (cont[x.canal] || 0) + 1; });
+  const bt = (v, nome, n) => `<button data-c="${esc(v)}" class="${DV.canal === v ? "ativo" : ""}" role="tab"><b>${esc(nome)}</b><small>${int(n)} devoluções</small></button>`;
+  $("dv-canais").innerHTML = bt("", "Todos os canais", Object.values(cont).reduce((s, v) => s + v, 0)) + Object.entries(cont).sort((a, b) => b[1] - a[1]).map(([c, n]) => bt(c, c, n)).join("");
+  $("dv-canais").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { DV.canal = b.dataset.c; renderDev(); }));
+  // quadros de situação
+  const soma = (arr, f) => arr.reduce((s, x) => s + (Number(f(x)) || 0), 0);
+  const grupo = (k) => L0.filter((x) => (k === "abertas" ? ["a_caminho", "chegou", "confirmar"].includes(x.situacao) : k === "nf" ? x.nf_pendente && x.situacao !== "andamento" : x.situacao === k));
+  const quadros = [
+    ["abertas", "Em aberto", (g) => `${brl(soma(g, (x) => x.custo_itens))} em produto`, ""],
+    ["a_caminho", "A caminho", (g) => `${brl(soma(g, (x) => x.custo_itens))} em produto`, ""],
+    ["chegou", "Chegou · conferir", () => "receber, conferir e dar destino", "alerta"],
+    ["confirmar", "Confirmar se voltou", () => "o canal não diz se o produto volta", "alerta"],
+    ["nf", "NF de entrada pendente", (g) => `${brl(soma(g, (x) => x.impostos_venda))} de imposto a recuperar`, "alerta"],
+    ["sem_retorno", "Não volta · perda", (g) => `${brl(soma(g, (x) => x.custo_itens))} em produto`, "perigo"],
+    ["conferida", "Conferidas", (g) => `${int(g.filter((x) => x.destino === "estoque").length)} no estoque · ${int(g.filter((x) => x.destino === "perda").length)} perda`, ""],
+    ["canal", "Voltou ao Full/FBA", () => "estoque do canal", ""],
+    ["andamento", "Em andamento no canal", () => "ainda sem reembolso", ""],
+    ["todas", "Todas", (g) => `${brl(soma(g, (x) => x.efeito_margem))} na margem`, ""],
+  ];
+  $("dv-status").innerHTML = quadros.map(([k, rot, sub, cls]) => {
+    const g = k === "todas" ? L0.filter((x) => x.situacao !== "cancelada") : grupo(k);
+    return `<button data-s="${k}" class="${cls} ${DV.sit === k ? "ativo" : ""}"><span>${rot}</span><b>${int(g.length)}</b><small>${sub(g)}</small></button>`;
+  }).join("");
+  $("dv-status").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { DV.sit = b.dataset.s; DV.form = null; renderDev(); }));
+  // tabela
+  const L = L0.filter(dvFiltroSit);
+  const rotSit = quadros.find((q) => q[0] === DV.sit)?.[1] || "";
+  $("dv-tit").textContent = `${rotSit} (${int(L.length)})`;
+  const link = (x) => x.canal === "Mercado Livre" ? abrirLink(linkMlVenda(x.numero_ecommerce), "abrir no ML")
+    : x.canal === "Shopee" ? abrirLink(linkShpDev(x.numero_ecommerce), "abrir no Seller Center")
+    : x.canal === "Amazon" ? abrirLink(`https://sellercentral.amazon.com.br/orders-v3/order/${encodeURIComponent(x.numero_ecommerce)}`, "abrir na Amazon") : "";
+  const tipo = (x) => { const t = String(x.status_canal || ""); return t.startsWith("returns") ? "Devolução" : t.startsWith("mediations") ? "Mediação" : x.canal === "Amazon" ? "Reembolso" : "Devolução"; };
+  const motivo = (x) => DV_MOTIVO[x.motivo] || (x.motivo && !/^PDD/.test(x.motivo) ? x.motivo : "");
+  const prod = (x) => (x.itens || []).map((i) => `${esc(i.descricao || i.sku)} <small>${esc(i.sku)} · ${int(i.qtd)} un.${i.custo_unit != null ? " · custo " + brl(i.custo_unit) : ""}</small>`).join("") || "<small>itens não encontrados no Tiny</small>";
+  const ret = (x) => ({ volta: "volta para você", nao_volta: "não volta", confirmar: "sem informação", full: "volta ao Full", fba: "volta ao FBA" }[x.retorno] || "") + (x.retorno_status ? ` · ${esc(x.retorno_status)}` : "");
+  const acoes = (x) => {
+    if (!window.EH_ADMIN && !window.EH_ATIVO) return "";
+    const b = [];
+    if (["a_caminho", "confirmar"].includes(x.situacao) && !x.recebido_em) b.push(`<button class="sec mini" data-dv="recebido" data-id="${x.id}">Recebido</button>`);
+    if (x.situacao !== "cancelada" && x.situacao !== "andamento") b.push(`<button class="mini" data-dv="form" data-id="${x.id}">${x.conferido_em ? "Editar" : "Conferir"}</button>`);
+    if (x.conferido_em || x.recebido_em) b.push(`<button class="sec mini" data-dv="desfazer" data-id="${x.id}">Desfazer</button>`);
+    return b.join(" ");
+  };
+  const form = (x) => `<tr class="dv-form"><td colspan="8"><div class="dv-form-grid">
+      <label>Recebido em<input type="date" data-f="recebido" value="${x.recebido_em || iso(new Date())}"></label>
+      <label>NF de entrada (nº)<input data-f="nf" value="${esc(x.nf_entrada || "")}" placeholder="ex.: 12345"></label>
+      <label>Destino<select data-f="destino"><option value="">— escolha —</option><option value="estoque"${x.destino === "estoque" ? " selected" : ""}>Volta para o estoque</option><option value="perda"${x.destino === "perda" ? " selected" : ""}>Perda (não volta ao estoque)</option></select></label>
+      <label data-f-perda class="${x.destino === "perda" ? "" : "hidden"}">Motivo da perda<select data-f="motivo">${DV_PERDAS.map((m) => `<option${x.motivo_perda === m ? " selected" : ""}>${m}</option>`).join("")}</select></label>
+      <label class="dv-obs">Observação<input data-f="obs" value="${esc(x.observacao || "")}" placeholder="opcional"></label>
+      <button data-dv="salvar" data-id="${x.id}">Salvar conferência</button><button class="sec" data-dv="cancelar">Cancelar</button>
+    </div><small>Sem NF de entrada o imposto da venda continua como custo. Pode salvar agora e informar a NF depois (clique em Editar).</small></td></tr>`;
+  $("t-dv").innerHTML = `<tr><th>Pedido</th><th>Produto</th><th>Tipo / motivo</th><th>Datas</th><th class="num">Valor</th><th>Situação</th><th>Conferência</th><th></th></tr>` +
+    (L.length ? L.map((x) => {
+      const [rot, cor] = DV_SIT[x.situacao] || [x.situacao, "n"];
+      const conf = x.conferido_em ? `${x.destino === "estoque" ? '<span class="selo v">estoque</span>' : '<span class="selo r">perda</span>'}${x.motivo_perda ? " <small>" + esc(x.motivo_perda) + "</small>" : ""}
+          <small>NF entrada: ${x.nf_entrada ? esc(x.nf_entrada) : '<span class="alerta">pendente</span>'}</small><small>${dvData(x.conferido_em)}${x.conferido_por ? " · " + esc(x.conferido_por) : ""}</small>`
+        : x.recebido_em ? `<small>recebido em ${dvData(x.recebido_em)}</small>` : (x.nf_pendente && x.situacao !== "andamento" ? '<small class="alerta">NF de entrada pendente</small>' : "—");
+      const linha = `<tr><td class="prod"><b>${esc(x.canal)}</b><small>Tiny ${esc(x.numero_tiny || "—")} · ${esc(x.numero_ecommerce || x.ref)}</small>${link(x)}</td>
+        <td class="prod">${prod(x)}</td>
+        <td>${tipo(x)}<small>${esc(motivo(x))}</small></td>
+        <td><small>venda ${dvData(x.data_venda)}</small><small>aberta ${dvData(x.aberta_em)}</small><small>reembolso ${x.reembolso_em ? dvData(x.reembolso_em) : "—"}</small></td>
+        <td class="num">${brl(x.valor)}<small>margem ${brl(x.efeito_margem)}</small></td>
+        <td><span class="selo ${cor}">${rot}</span><small>${ret(x)}</small>${x.observacao ? `<small>${esc(x.observacao)}</small>` : ""}</td>
+        <td>${conf}</td><td class="dv-acoes">${acoes(x)}</td></tr>`;
+      return linha + (DV.form === x.id ? form(x) : "");
+    }).join("") : `<tr><td colspan="8">Nada aqui. 👍</td></tr>`);
+  const tab = $("t-dv");
+  tab.querySelectorAll('[data-f="destino"]').forEach((s) => s.addEventListener("change", () => s.closest("tr").querySelector("[data-f-perda]").classList.toggle("hidden", s.value !== "perda")));
+  tab.querySelectorAll("[data-dv]").forEach((b) => b.addEventListener("click", () => dvAcao(b.dataset.dv, Number(b.dataset.id), b)));
+}
+
+async function dvAcao(acao, id, botao) {
+  if (acao === "form") { DV.form = DV.form === id ? null : id; return renderDev(); }
+  if (acao === "cancelar") { DV.form = null; return renderDev(); }
+  let args = { p_id: id, p_acao: acao };
+  if (acao === "desfazer" && !confirm("Desfazer o recebimento/conferência desta devolução?")) return;
+  if (acao === "salvar") {
+    const tr = botao.closest("tr"), v = (k) => tr.querySelector(`[data-f="${k}"]`)?.value || null;
+    if (!v("destino")) return alert("Escolha o destino: volta para o estoque ou perda.");
+    args = { p_id: id, p_acao: "conferir", p_recebido: v("recebido"), p_nf: v("nf"), p_destino: v("destino"), p_motivo_perda: v("destino") === "perda" ? v("motivo") : null, p_obs: v("obs") };
+  }
+  botao.disabled = true;
+  const { error } = await sb.rpc("devolucao_registrar", args);
+  if (error) { botao.disabled = false; return alert("Erro: " + error.message); }
+  DV.form = null;
+  $("dv-msg").innerHTML = `<span class="ok-flash">✔ ${acao === "recebido" ? "Recebimento registrado" : acao === "desfazer" ? "Desfeito" : "Conferência salva"}. A margem já foi atualizada.</span>`;
+  carregarDev();
+}
+
+$("dv-csv").addEventListener("click", () => {
+  const L = dvLinhaBase().filter(dvFiltroSit); if (!L.length) return;
+  const f = (v) => (v == null ? "" : String(v).replace(".", ","));
+  const q = (t) => `"${String(t ?? "").replace(/"/g, '""')}"`;
+  const linhas = [["Canal", "Pedido Tiny", "Pedido canal", "Produtos", "Situacao", "Retorno", "Venda", "Aberta", "Reembolso", "Valor", "Custo produtos", "Imposto da venda", "Efeito na margem", "Recebido em", "NF entrada", "Destino", "Motivo perda", "Observacao", "Conferido em", "Conferido por"].join(";")]
+    .concat(L.map((x) => [x.canal, x.numero_tiny, x.numero_ecommerce, q((x.itens || []).map((i) => `${i.sku} x${i.qtd}`).join(", ")), (DV_SIT[x.situacao] || [x.situacao])[0], x.retorno,
+      x.data_venda || "", (x.aberta_em || "").slice(0, 10), (x.reembolso_em || "").slice(0, 10), f(x.valor), f(x.custo_itens), f(x.impostos_venda), f(x.efeito_margem),
+      x.recebido_em || "", q(x.nf_entrada), x.destino || "", q(x.motivo_perda), q(x.observacao), (x.conferido_em || "").slice(0, 10), x.conferido_por || ""].join(";")));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + linhas.join("\n")], { type: "text/csv;charset=utf-8" }));
+  a.download = `devolucoes_${DV.sit}_${iso(new Date())}.csv`; a.click();
 });
 
 /* ---------- margem por venda ---------- */

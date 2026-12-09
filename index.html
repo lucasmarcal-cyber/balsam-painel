@@ -64,6 +64,7 @@
       <button data-aba="canal" data-canal="Amazon">Amazon</button>
       <button data-aba="canal" data-canal="Shopee">Shopee</button>
       <button data-aba="canal" data-canal="TikTok Shop">TikTok</button>
+      <button data-aba="dev">Devoluções</button>
       <button data-aba="difal">DIFAL</button>
       <button data-aba="vc">Nota cheia</button>
       <button data-aba="simul">Simulação</button>
@@ -542,6 +543,28 @@
     </div>
   </main>
 
+
+  <!-- DEVOLUÇÕES -->
+  <main class="conteudo hidden" id="aba-dev">
+    <div class="card">
+      <div class="linha-titulo">
+        <h2>Devoluções · acompanhamento</h2>
+        <div class="acoes">
+          <div class="seg" id="dv-per"><button data-p="30">30 dias</button><button data-p="90">90 dias</button><button data-p="365">12 meses</button></div>
+          <input id="dv-busca" placeholder="Buscar pedido, SKU ou produto…">
+          <button id="dv-csv" class="sec">CSV</button>
+        </div>
+      </div>
+      <div class="canais-filtro" id="dv-canais" role="tablist" aria-label="Devoluções por canal"></div>
+      <p class="nota">Fluxo: o produto chega → <b>Recebido</b> → conferir → <b>NF de entrada</b> (sempre, para recuperar o imposto) → <b>destino</b>: volta para o <b>estoque</b> ou é <b>perda</b> (quebrado, faltando peça…). O que for marcado aqui muda a margem na hora: produto no estoque devolve o custo, perda mantém o custo como prejuízo, NF de entrada devolve o imposto. A devolução entra na margem e na DRE no mês do reembolso. Itens em aberto aparecem sempre, de qualquer data.</p>
+      <p class="nota" id="dv-msg"></p>
+    </div>
+    <div class="dv-status" id="dv-status"></div>
+    <div class="card">
+      <div class="linha-titulo"><h2 id="dv-tit">Devoluções</h2></div>
+      <div class="rolagem alta"><table class="tabela" id="t-dv"></table></div>
+    </div>
+  </main>
 
   <!-- LANÇAMENTOS -->
   <main class="conteudo hidden" id="aba-lanc">
