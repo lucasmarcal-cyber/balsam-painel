@@ -324,7 +324,7 @@ function trocarAba(aba, canal) {
   if (aba === "lanc") carregarLanc();
   if (aba === "repasses") carregarRepasses();
   if (aba === "difal") carregarDifal();
-  if (aba === "vc") carregarVc();
+  if (aba === "vc") { carregarVc(); if (!VA.dados) carregarVa(); }
   if (aba === "simul") carregarSimul();
   if (aba === "canal") carregarCanal();
   if (aba === "produto") carregarProduto();
@@ -905,7 +905,18 @@ $("cn-csv").addEventListener("click", () => {
 // Cada canal tem seus próprios preço (opcional), comissão %, taxa fixa, frete e Ads % (simulacoes.canais).
 const PC = { lista: [], atual: null, par: null, sujo: false, canal: "Mercado Livre" };
 const PC_CANAIS = ["Mercado Livre", "Amazon", "Shopee", "TikTok Shop"];
-const PC_CAMPOS = [["preco", "n", "Preço R$"], ["comissao_pct", "p", "Comissão %"], ["taxa_fixa", "n", "Taxa fixa R$"], ["frete", "n", "Frete R$"], ["ads_pct", "p", "Ads %"]];
+const PC_CAMPOS = [["preco", "n", "Preço R$"], ["comissao_pct", "p", "Comissão %"], ["taxa_fixa", "n", "Taxa fixa R$"], ["frete", "n", "Frete R$"], ["ads_pct", "p", "Ads %"], ["nota27_pct", "p", "Nota 2027 %"]];
+// Nota 2027: frete por fora + juros do comprador (% do preço) que passam a entrar na nota. Vazio = média real do canal na faixa de preço.
+const PC_FAIXA = (p) => (p < 30 ? "1" : p < 50 ? "2" : p < 79 ? "3" : p < 150 ? "4" : "5");
+const PC_FAIXA_ROT = { 1: "até R$ 30", 2: "R$ 30–50", 3: "R$ 50–79", 4: "R$ 79–150", 5: "R$ 150+" };
+function pcAcrMedia(canal, preco) {
+  const a = PC.par?.acrescimos?.[canal]; if (!a) return null;
+  const fx = PC_FAIXA(Number(preco) || 0), b = a.faixas?.[fx];
+  const usa = b && b.pedidos >= 30 ? b : a.total;
+  if (!usa || !usa.pedidos) return null;
+  return { pct: (Number(usa.frete_pct) || 0) + (Number(usa.juros_pct) || 0), frete: Number(usa.frete_pct) || 0, juros: Number(usa.juros_pct) || 0,
+           rot: usa === b ? PC_FAIXA_ROT[fx] : "todas as faixas", pedidos: usa.pedidos };
+}
 const UFS = ["AC","AL","AM","AP","BA","CE","DF","ES","GO","MA","MG","MS","MT","PA","PB","PE","PI","PR","RJ","RN","RO","RR","RS","SC","SE","SP","TO"];
 const pcNum = (s) => { const t = String(s ?? "").trim(); if (!t) return null; const v = Number(t.replace(/\./g, "").replace(",", ".")); return isFinite(v) ? v : null; };
 const pcFmtN = (v) => (v == null ? "" : Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 2 }));
@@ -1016,7 +1027,11 @@ function pcConta(s, f, canal, preco) {
     frete: Number(k.frete) || 0, ads: P * (k.ads_pct ?? 0),
     outros: Number(s.outros) || 0, aliqDest, aliqIpi,
   };
-  c.impostos = c.icms - c.cred_icms + c.pis + c.cofins + c.cbs + c.ibs - c.cred_cbs + c.ipi_deb - c.ipi_cred;
+  // 2027: frete por fora + juros do comprador entram na nota → imposto da venda também sobre eles (faixa pelo preço da simulação, não pelo P de teste)
+  const e27 = f && f.vigencia_inicio >= "2027-01-01";
+  c.acr_pct = e27 ? (k.nota27_pct ?? pcAcrMedia(canal, Number(k.preco ?? s.preco) || P)?.pct ?? 0) : 0;
+  c.nota27 = P * c.acr_pct * (aliqDest + f.pis + f.cofins + f.cbs + f.ibs + (imp ? aliqIpi : 0));
+  c.impostos = c.icms - c.cred_icms + c.pis + c.cofins + c.cbs + c.ibs - c.cred_cbs + c.ipi_deb - c.ipi_cred + c.nota27;
   c.margem = P - custo - c.impostos - c.comissao - c.frete - c.ads - c.outros;
   c.mc = P > 0 ? c.margem / P : null;
   return c;
@@ -1040,6 +1055,10 @@ function pcDicas(s) {
     set("comissao_pct", m?.comissao_pct != null ? `média ${pcFmtP(m.comissao_pct)}%` : "sem média");
     set("frete", m?.frete_pedido != null ? `média R$ ${pcFmtN(m.frete_pedido)}` : "sem média");
     set("ads_pct", m?.ads_pct != null ? `média ${pcFmtP(m.ads_pct)}%` : "sem média");
+    const am = pcAcrMedia(c, Number(s.canais?.[c]?.preco ?? s.preco) || 0);
+    set("nota27_pct", am ? `média ${pcFmtP(am.pct)}% (${am.rot})` : "sem dados");
+    const ni = pcInp(c, "nota27_pct"); ni.placeholder = am ? pcFmtP(am.pct) : "0";
+    ni.title = am ? `Frete por fora ${pcFmtP(am.frete)}% + juros/taxa ${pcFmtP(am.juros)}% do preço, média dos últimos 90 dias em ${am.pedidos} pedidos (${am.rot}). Vazio = usa essa média.` : "Sem pedidos do canal nos últimos 90 dias.";
     const pi = pcInp(c, "preco"); pi.placeholder = s.preco ? pcFmtN(s.preco) : "0,00";
   });
 }
@@ -1088,6 +1107,7 @@ function pcCalcular() {
     + lin("&nbsp;&nbsp;CBS + IBS", (c) => c.cbs + c.ibs, true, true)
     + cred("&nbsp;&nbsp;Crédito de CBS da compra", "cred_cbs")
     + (s.origem === "IMPORTADO" ? lin(`&nbsp;&nbsp;IPI na venda (${pcFmtP(H.aliqIpi)}%)`, "ipi_deb", true, true) + cred("&nbsp;&nbsp;Crédito de IPI da compra", "ipi_cred") : "")
+    + `<tr class="sub"><td>&nbsp;&nbsp;Imposto sobre frete/juros do comprador (nota 2027${N && N.acr_pct ? ": " + pcFmtP(N.acr_pct) + "% do preço" : ""})</td><td class="num">—</td><td class="num">${temPreco && N && N.nota27 ? "− " + brl(N.nota27) : "—"}</td></tr>`
     + lin("Comissão e tarifas do canal", "comissao")
     + lin("Frete", "frete") + lin("Ads", "ads") + lin("Outros custos", "outros")
     + `<tr class="total"><td><b>Margem de contribuição</b></td><td class="num"><b class="${pcCls(H.mc)}">${temPreco ? brl(H.margem) + " · " + pctFmt(H.mc) : "—"}</b></td><td class="num"><b class="${pcCls(N?.mc)}">${temPreco && N ? brl(N.margem) + " · " + pctFmt(N.mc) : "—"}</b></td></tr>`;
@@ -1663,6 +1683,109 @@ $("vc-csv").addEventListener("click", async () => {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["﻿" + linhas.join("\n")], { type: "text/csv;charset=utf-8" }));
   a.download = `valor_cheio_${$("vc-de").value}_${$("vc-ate").value}${VC_CANAL ? "_" + VC_CANAL.replace(/\s+/g, "_") : ""}.csv`; a.click();
+});
+
+/* ---------- histórico: frete por fora e juros do comprador (aba Nota cheia) ---------- */
+const VA = { dados: null, canal: "", per: "90", ag: "semana", req: 0 };
+const VA_FAIXAS = { 1: "até R$ 30", 2: "R$ 30 a 50", 3: "R$ 50 a 79", 4: "R$ 79 a 150", 5: "R$ 150 ou mais" };
+function vaPeriodo() {
+  const hoje = new Date();
+  if (VA.per === "pers") return { de: $("va-de").value, ate: $("va-ate").value };
+  const d = new Date(hoje); d.setDate(d.getDate() - Number(VA.per) + 1);
+  return { de: iso(d), ate: iso(hoje) };
+}
+function vaBotoes() {
+  $("va-per").querySelectorAll("button").forEach((b) => b.classList.toggle("ativo", b.dataset.p === VA.per));
+  $("va-ag").querySelectorAll("button").forEach((b) => b.classList.toggle("ativo", b.dataset.a === VA.ag));
+  $("va-datas").classList.toggle("hidden", VA.per !== "pers");
+}
+$("va-per").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+  VA.per = b.dataset.p;
+  if (VA.per === "pers") { const p = { de: $("va-de").value, ate: $("va-ate").value }; if (!p.de || !p.ate) { const d = new Date(); $("va-ate").value = iso(d); d.setDate(d.getDate() - 89); $("va-de").value = iso(d); } }
+  else VA.ag = VA.per === "365" ? "mes" : VA.per === "90" ? "semana" : "dia";
+  vaBotoes(); carregarVa();
+}));
+$("va-ag").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { VA.ag = b.dataset.a; vaBotoes(); carregarVa(); }));
+["va-de", "va-ate"].forEach((id) => $(id).addEventListener("change", () => { if ($("va-de").value && $("va-ate").value) carregarVa(); }));
+
+async function carregarVa() {
+  vaBotoes();
+  const { de, ate } = vaPeriodo(), meu = ++VA.req;
+  if (!de || !ate) return;
+  $("va-rodape").textContent = "Carregando…";
+  const { data, error } = await sb.rpc("acrescimos_comprador", { p_de: de > ate ? ate : de, p_ate: de > ate ? de : ate, p_canal: null, p_agrupar: VA.ag });
+  if (meu !== VA.req) return;
+  if (error) return ($("va-rodape").textContent = "Erro ao carregar: " + error.message);
+  VA.dados = data; renderVa();
+}
+
+function vaSoma(arr) {
+  const o = { pedidos: 0, preco: 0, ped_frete: 0, frete: 0, ped_juros: 0, juros: 0, frete_gratis: 0, imp_extra: 0 };
+  arr.forEach((x) => Object.keys(o).forEach((k) => (o[k] += Number(x[k]) || 0)));
+  return o;
+}
+function vaRotPer(p) {
+  if (VA.ag === "mes") return mesCurto(p);
+  const d = new Date(p + "T12:00"), f = (x) => x.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+  if (VA.ag === "dia") return f(d);
+  const fim = new Date(d); fim.setDate(fim.getDate() + 6); return `${f(d)}–${f(fim)}`;
+}
+
+function renderVa() {
+  const d = VA.dados, S = d.serie || [];
+  // botões de canal
+  const porCanal = {}; S.forEach((x) => (porCanal[x.canal] = (porCanal[x.canal] || 0) + Number(x.preco || 0)));
+  const canais = Object.entries(porCanal).filter(([c]) => c !== "Outros").sort((a, b) => b[1] - a[1]);
+  if (VA.canal && !porCanal[VA.canal]) VA.canal = "";
+  const bt = (v, nome, val) => `<button data-c="${esc(v)}" class="${VA.canal === v ? "ativo" : ""}" role="tab" aria-selected="${VA.canal === v}"><b>${esc(nome)}</b><small>${brl(val)}</small></button>`;
+  $("va-canais").innerHTML = bt("", "Todos os canais", canais.reduce((s, [, v]) => s + v, 0)) + canais.map(([c, v]) => bt(c, c, v)).join("");
+  $("va-canais").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { VA.canal = b.dataset.c; renderVa(); }));
+  const L = S.filter((x) => !VA.canal || x.canal === VA.canal);
+  const T = vaSoma(L), F = T.preco || 1, P = T.pedidos || 1;
+  const kpi = (rot, val, sub, cls = "") => `<div class="card kpi ${cls}"><span class="rot">${rot}</span><b>${val}</b><small>${sub}</small></div>`;
+  $("va-kpis").innerHTML =
+      kpi("Frete por fora", pctFmt(T.frete / F), `${brl(T.frete)} · em ${pctFmt(T.ped_frete / P)} dos pedidos (${int(T.ped_frete)})`)
+    + kpi("Juros / taxa do parcelamento", pctFmt(T.juros / F), `${brl(T.juros)} · em ${pctFmt(T.ped_juros / P)} dos pedidos (${int(T.ped_juros)})`)
+    + kpi("Total a mais na nota 2027", pctFmt((T.frete + T.juros) / F), `${brl(T.frete + T.juros)} sobre ${brl(T.preco)} de faturamento`)
+    + kpi("Imposto 2027 sobre isso", pctFmt(T.imp_extra / F), `${brl(T.imp_extra)} · na alíquota efetiva de cada pedido`, "destaque")
+    + kpi("Frete grátis (já no preço)", pctFmt(T.frete_gratis / F), `${brl(T.frete_gratis)} pago por você · só referência`);
+  // série por período (soma dos canais filtrados)
+  const per = [...new Set(L.map((x) => x.periodo))].sort();
+  const linhas = per.map((p) => ({ periodo: p, ...vaSoma(L.filter((x) => x.periodo === p)) }));
+  const pc = (v, b) => (b ? v / b : null);
+  graficos.va?.destroy();
+  graficos.va = new Chart($("g-va"), {
+    type: "line",
+    data: { labels: linhas.map((l) => vaRotPer(l.periodo)), datasets: [
+      { label: "Frete por fora", data: linhas.map((l) => pc(l.frete, l.preco) * 100), borderColor: "#38bdf8", backgroundColor: "#38bdf8", tension: 0.25 },
+      { label: "Juros / taxa", data: linhas.map((l) => pc(l.juros, l.preco) * 100), borderColor: "#f59e0b", backgroundColor: "#f59e0b", tension: 0.25 },
+      { label: "Imposto 2027 sobre eles", data: linhas.map((l) => pc(l.imp_extra, l.preco) * 100), borderColor: "#f87171", backgroundColor: "#f87171", borderDash: [5, 4], tension: 0.25 },
+    ] },
+    options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+      plugins: { legend: { position: "bottom", labels: { boxWidth: 10, boxHeight: 10 } },
+        tooltip: { callbacks: { label: (c) => ` ${c.dataset.label}: ${c.raw == null ? "—" : c.raw.toFixed(2).replace(".", ",") + "%"}` } } },
+      scales: { x: { grid: { display: false } }, y: { beginAtZero: true, ticks: { callback: (v) => Number(v).toLocaleString("pt-BR") + "%" } } } },
+  });
+  const cab = (prim) => `<tr><th>${prim}</th><th class="num">Pedidos</th><th class="num">Faturamento</th><th class="num">Frete por fora</th><th class="num">Juros / taxa</th><th class="num">Total a mais</th><th class="num">Imposto 2027</th><th class="num">Frete grátis (no preço)</th></tr>`;
+  const cel = (v, base, ped, n) => `<td class="num">${brl(v)}<small>${base ? pctFmt(v / base) : "—"}${ped != null ? ` · ${pctFmt(n / (ped || 1))} ped.` : ""}</small></td>`;
+  const lin = (rot, l, tot) => `<tr${tot ? ' class="total"' : ""}><td>${tot ? "<b>" + rot + "</b>" : rot}</td><td class="num">${int(l.pedidos)}</td><td class="num">${brl(l.preco)}</td>
+    ${cel(l.frete, l.preco, l.pedidos, l.ped_frete)}${cel(l.juros, l.preco, l.pedidos, l.ped_juros)}${cel(l.frete + l.juros, l.preco)}${cel(l.imp_extra, l.preco)}${cel(l.frete_gratis, l.preco)}</tr>`;
+  $("t-va").innerHTML = cab(VA.ag === "mes" ? "Mês" : VA.ag === "semana" ? "Semana" : "Dia") + lin("TOTAL", T, true) + linhas.slice().reverse().map((l) => lin(vaRotPer(l.periodo), l)).join("");
+  // faixas de preço
+  const FX = (d.faixas || []).filter((x) => !VA.canal || x.canal === VA.canal);
+  const fx = [1, 2, 3, 4, 5].map((k) => ({ k, ...vaSoma(FX.filter((x) => Number(x.faixa) === k)) })).filter((x) => x.pedidos);
+  $("t-va-faixa").innerHTML = cab("Preço do pedido") + fx.map((l) => lin(VA_FAIXAS[l.k], l)).join("");
+  $("va-rodape").innerHTML = `${new Date(d.de + "T12:00").toLocaleDateString("pt-BR")} a ${new Date(d.ate + "T12:00").toLocaleDateString("pt-BR")} · dados desde 01/09/2026 (antes disso o histórico ainda não existe). <b>Mercado Livre</b>: frete e juros lidos dos pagamentos do pedido (o que o comprador pagou de fato; frete subsidiado pelo ML não conta). <b>Shopee</b>: frete e taxa do comprador pelo repasse. <b>Amazon</b>: frete = o que o comprador pagou além do preço dos itens. <b>TikTok</b>: ainda sem integração. Abaixo de R$ 79 no ML o comprador costuma pagar frete por fora; acima, o frete é grátis e só sobram os juros.`;
+}
+$("va-csv").addEventListener("click", () => {
+  const d = VA.dados; if (!d) return;
+  const f = (v) => (v == null ? "" : String(Math.round(Number(v) * 10000) / 10000).replace(".", ","));
+  const L = (d.serie || []).filter((x) => !VA.canal || x.canal === VA.canal);
+  const linhas = [["Periodo", "Canal", "Pedidos", "Faturamento", "Pedidos com frete por fora", "Frete por fora", "% frete", "Pedidos com juros", "Juros/taxa", "% juros", "Imposto 2027", "% imposto", "Frete gratis (no preco)", "% frete gratis"].join(";")]
+    .concat(L.map((x) => [x.periodo, x.canal, x.pedidos, f(x.preco), x.ped_frete, f(x.frete), f(x.frete / (x.preco || 1)), x.ped_juros, f(x.juros), f(x.juros / (x.preco || 1)), f(x.imp_extra), f(x.imp_extra / (x.preco || 1)), f(x.frete_gratis), f(x.frete_gratis / (x.preco || 1))].join(";")));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + linhas.join("\n")], { type: "text/csv;charset=utf-8" }));
+  a.download = `frete_juros_comprador_${d.de}_${d.ate}_${VA.ag}${VA.canal ? "_" + VA.canal.replace(/\s+/g, "_") : ""}.csv`; a.click();
 });
 
 /* ---------- margem por venda ---------- */

@@ -348,7 +348,7 @@
         </div>
         <div class="card">
           <div class="linha-titulo"><h2>Mesmo produto em cada canal</h2><button id="pc-medias" class="sec mini so-admin">Preencher vazios com as médias reais</button></div>
-          <p class="nota">Preencha comissão, taxa fixa, frete e Ads conforme a regra de cada marketplace. Os campos começam com as médias reais dos últimos 90 dias (aparecem embaixo de cada campo). Preço vazio = preço de cima. Clique no nome do canal para ver a conta completa dele.</p>
+          <p class="nota">Preencha comissão, taxa fixa, frete e Ads conforme a regra de cada marketplace. Os campos começam com as médias reais dos últimos 90 dias (aparecem embaixo de cada campo). Preço vazio = preço de cima. <b>Nota 2027 %</b> = frete por fora + juros que o comprador paga a mais e que passam a entrar na nota (e pagar imposto) em 2027; vazio usa a média real do canal na faixa de preço. Entra só na coluna "Margem 2027". Clique no nome do canal para ver a conta completa dele.</p>
           <div class="rolagem"><table class="tabela pc-canais" id="pc-canais"></table></div>
         </div>
         <div class="card">
@@ -503,6 +503,25 @@
       <div class="card kpi"><span class="rot">Valor cheio</span><b id="vc-cheio">—</b><small id="vc-cheio-s"></small></div>
       <div class="card kpi"><span class="rot">Entra a mais na nota</span><b id="vc-acr">—</b><small id="vc-acr-s"></small></div>
       <div class="card kpi destaque"><span class="rot">Imposto a mais</span><b id="vc-imp">—</b><small id="vc-imp-s"></small></div>
+    </div>
+    <div class="card" id="va">
+      <div class="linha-titulo">
+        <h2>Frete por fora e juros do comprador · histórico</h2>
+        <div class="acoes">
+          <div class="seg" id="va-per"><button data-p="30">30 dias</button><button data-p="90">90 dias</button><button data-p="365">12 meses</button><button data-p="pers">Personalizado</button></div>
+          <span id="va-datas" class="hidden"><input type="date" id="va-de"> a <input type="date" id="va-ate"></span>
+          <div class="seg" id="va-ag"><button data-a="dia">Dia</button><button data-a="semana">Semana</button><button data-a="mes">Mês</button></div>
+          <button id="va-csv" class="sec">CSV</button>
+        </div>
+      </div>
+      <div class="canais-filtro" id="va-canais" role="tablist" aria-label="Histórico por canal"></div>
+      <p class="nota">Só o que o comprador paga <b>a mais</b>, por fora do preço: <b>frete por fora</b> (quando ele não tem frete grátis) e <b>juros/taxa do parcelamento</b>. Esses valores não ficam com você, mas a partir de 2027 entram na nota e pagam imposto. O <b>frete grátis</b> já está dentro do preço (é o frete que você paga ao canal) e aparece só como referência. Percentuais sobre o faturamento do período.</p>
+      <div class="kpis" id="va-kpis"></div>
+      <div class="grafico"><canvas id="g-va"></canvas></div>
+      <div class="rolagem alta"><table class="tabela" id="t-va"></table></div>
+      <h3 class="va-sub">Por faixa de preço do pedido</h3>
+      <div class="rolagem"><table class="tabela" id="t-va-faixa"></table></div>
+      <p class="nota" id="va-rodape"></p>
     </div>
     <div class="card">
       <h2>Simulador</h2>
