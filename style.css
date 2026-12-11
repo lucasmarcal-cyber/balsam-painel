@@ -542,5 +542,6 @@ td small .mini-link { font-size: 11.5px; }
 .st-baixo { color: var(--ambar); font-weight: 600; }
 .st-botao { display: inline-flex; align-items: center; gap: 6px; background: transparent; border: 1px solid var(--borda); color: var(--suave); border-radius: 99px; padding: 4px 11px; font-size: 12.5px; cursor: pointer; }
 .st-botao:hover, .st-botao.ativo { color: var(--texto); border-color: rgba(34,227,245,.45); }
-.st-botao .st-ponto { margin-left: 0; background: var(--suave); }
+.st-botao .st-ponto { margin-left: 0; }
+.st-botao .st-ponto:not(.ok):not(.atencao):not(.erro) { background: var(--suave); }
 #t-status td small, #t-st-dias td small { display: block; color: var(--suave); font-size: 11.5px; margin-top: 2px; }
