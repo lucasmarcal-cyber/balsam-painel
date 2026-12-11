@@ -1949,6 +1949,7 @@ $("dv-csv").addEventListener("click", () => {
 
 /* ---------- margem por venda ---------- */
 let MARGEM = [], CANAL_MARGEM = ""; // "" = todos os canais (padrão)
+const CANAL_AMZ_MARGEM = "Amazon FBA Classic"; // nome do canal da Amazon no Tiny
 const n2 = (v) => (v == null ? null : Number(v));
 const brlOu = (v) => (v == null ? '<span class="pend">—</span>' : brl(v));
 const pctFmt = (v) => (v == null ? "—" : (v * 100).toFixed(1).replace(".", ",") + "%");
@@ -1978,11 +1979,14 @@ async function carregarMargem() {
 function renderCanaisMargem() {
   const tot = {};
   MARGEM.forEach((r) => { const t = (tot[r.canal] ||= { fat: 0, n: 0 }); t.fat += Number(r.faturamento) || 0; t.n++; });
+  // A Amazon entra no Tiny ~1 dia depois da venda: o botão aparece sempre, mesmo sem vendas no período.
+  if (!Object.keys(tot).some((c) => /amazon/i.test(c))) tot[CANAL_AMZ_MARGEM] = { fat: 0, n: 0 };
   const canais = Object.keys(tot).sort((a, b) => tot[b].fat - tot[a].fat);
   if (CANAL_MARGEM && !tot[CANAL_MARGEM]) CANAL_MARGEM = ""; // canal sem vendas no período: volta para todos
   const fatTodos = canais.reduce((s, c) => s + tot[c].fat, 0);
-  const botao = (valor, nome, t) => `<button data-canal="${esc(valor)}" class="${CANAL_MARGEM === valor ? "ativo" : ""}" role="tab" aria-selected="${CANAL_MARGEM === valor}">
-      <b>${esc(nome)}</b><small>${brl(t.fat)} · ${int(t.n)} itens</small></button>`;
+  const botao = (valor, nome, t) => `<button data-canal="${esc(valor)}" class="${CANAL_MARGEM === valor ? "ativo" : ""}" role="tab" aria-selected="${CANAL_MARGEM === valor}"
+      ${!t.n && /amazon/i.test(valor) ? 'title="A Amazon entra no Tiny cerca de 1 dia depois da venda"' : ""}>
+      <b>${esc(nome)}</b><small>${t.n ? `${brl(t.fat)} · ${int(t.n)} itens` : /amazon/i.test(valor) ? "entra no Tiny ~1 dia depois" : "sem vendas"}</small></button>`;
   $("mf-canais").innerHTML = botao("", "Todos os canais", { fat: fatTodos, n: MARGEM.length }) + canais.map((c) => botao(c, c, tot[c])).join("");
   $("mf-canais").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
     CANAL_MARGEM = b.dataset.canal;
@@ -2036,7 +2040,9 @@ function renderMargem() {
       <td class="num">${brl(r.impostos_liq)}<small>DIFAL ${brl(r.difal)}</small></td>
       <td class="num" ${cc == null ? "" : `title="${detCanal(r)}"`}>${cc == null ? '<span class="pend">pendente</span>' : brl(cc)}</td>
       <td class="num ${cls}">${brl(r.margem)}</td><td class="num ${cls}">${r.sem_custo ? "—" : pctFmt(n2(r.margem_pct))}</td></tr>`; }).join("")
-      : `<tr><td colspan="11">Nenhuma venda no período/filtro.</td></tr>`);
+      : `<tr><td colspan="11">${/amazon/i.test(CANAL_MARGEM) && !MARGEM.some((r) => /amazon/i.test(r.canal))
+        ? "Nenhuma venda da Amazon neste período ainda. O Tiny cria os pedidos da Amazon cerca de 1 dia depois da venda: as vendas de hoje aparecem amanhã. Use “Ontem” ou “7 dias”."
+        : "Nenhuma venda no período/filtro."}</td></tr>`);
   $("m-rodape").textContent = L.length > max ? `Mostrando as ${max} mais recentes de ${int(L.length)}. Use os filtros ou exporte o CSV para ver tudo.` : "";
   $("t-margem").querySelectorAll("tr.lin").forEach((tr) => tr.addEventListener("click", () => abrirConta(V[tr.dataset.i])));
 }
