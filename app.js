@@ -326,6 +326,7 @@ function trocarAba(aba, canal) {
   if (aba === "canal") CN.canal = canal || CN.canal || "Mercado Livre";
   const menu = aba === "custos" ? "produto" : aba;
   document.querySelectorAll("#abas button").forEach((b) => b.classList.toggle("ativo", b.dataset.aba === menu && (aba !== "canal" || b.dataset.canal === CN.canal)));
+  $("menu-status").classList.toggle("ativo", aba === "status");
   ["painel", "margem", "produto", "dre", "repasses", "canal", "difal", "vc", "simul", "lanc", "custos", "dev", "status"].forEach((x) => $("aba-" + x).classList.toggle("hidden", x !== aba));
   $("periodos").classList.toggle("hidden", !["painel", "margem", "produto", "repasses", "canal"].includes(aba));
   window.ABA = aba;
@@ -344,6 +345,7 @@ function trocarAba(aba, canal) {
   if (aba === "status") carregarStatus();
 }
 document.querySelectorAll("#abas button").forEach((b) => b.addEventListener("click", () => trocarAba(b.dataset.aba, b.dataset.canal)));
+$("menu-status").addEventListener("click", () => trocarAba("status"));
 document.querySelectorAll(".pr-subabas [data-ir]").forEach((b) => b.addEventListener("click", () => trocarAba(b.dataset.ir)));
 
 /* ---------- custos ---------- */
