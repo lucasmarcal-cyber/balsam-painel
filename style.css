@@ -521,3 +521,22 @@ td small .mini-link { font-size: 11.5px; }
 .kpi.clicavel:hover { border-color: var(--ciano); }
 .realce-flash { animation: realce 1.6s ease-out 1; }
 @keyframes realce { 0% { box-shadow: 0 0 0 2px var(--ciano); } 100% { box-shadow: 0 0 0 0 transparent; } }
+
+/* ---------- status do sistema ---------- */
+.st-ponto { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-left: 4px; vertical-align: middle; background: transparent; }
+.st-ponto.ok { background: var(--verde); box-shadow: 0 0 8px var(--verde); }
+.st-ponto.atencao { background: var(--ambar); box-shadow: 0 0 8px var(--ambar); }
+.st-ponto.erro { background: var(--rosa); box-shadow: 0 0 10px var(--rosa); animation: st-pisca 1.2s infinite; }
+@keyframes st-pisca { 50% { opacity: .35; } }
+.st-topo { display: flex; align-items: center; gap: 14px; font-size: 15px; }
+.st-topo .st-luz { width: 18px; height: 18px; border-radius: 50%; flex: none; }
+.st-topo.ok .st-luz { background: var(--verde); box-shadow: 0 0 14px var(--verde); }
+.st-topo.atencao .st-luz { background: var(--ambar); box-shadow: 0 0 14px var(--ambar); }
+.st-topo.erro .st-luz { background: var(--rosa); box-shadow: 0 0 16px var(--rosa); }
+.st-topo b { font-size: 17px; }
+.st-topo small { color: var(--suave); display: block; margin-top: 2px; }
+.st-alerta { padding: 9px 12px; border-radius: 10px; margin: 6px 0; font-size: 13.5px; line-height: 1.45; border: 1px solid var(--borda); }
+.st-alerta.erro { border-color: rgba(255,92,138,.45); background: rgba(255,92,138,.08); }
+.st-alerta.atencao { border-color: rgba(255,193,85,.4); background: rgba(255,193,85,.06); }
+.st-res { color: var(--suave); font-size: 12px; max-width: 420px; white-space: normal; }
+.st-baixo { color: var(--ambar); font-weight: 600; }

@@ -69,6 +69,7 @@
       <button data-aba="vc">Nota cheia</button>
       <button data-aba="simul">Simulação</button>
       <button data-aba="lanc">Lançamentos</button>
+      <button data-aba="status" id="menu-status">Status <span class="st-ponto" id="st-ponto"></span></button>
     </nav>
     <div class="periodos" id="periodos">
       <button data-p="hoje">Hoje</button>
@@ -654,6 +655,26 @@
       <h2>Sugestões de kit</h2>
       <p class="nota">SKUs vendidos sem custo cujo código começa por um SKU que já tem custo. Confira e clique em "Criar kit".</p>
       <div class="rolagem baixa"><table class="tabela" id="t-kit-sug"></table></div>
+    </div>
+  </main>
+
+  <!-- STATUS DO SISTEMA -->
+  <main class="conteudo hidden" id="aba-status">
+    <div class="card st-topo" id="st-geral">Carregando…</div>
+    <div class="card">
+      <div class="linha-titulo"><h2>Alertas</h2><div class="acoes"><button id="st-atualizar" class="sec">Atualizar</button></div></div>
+      <div id="st-alertas"></div>
+    </div>
+    <div class="kpis" id="st-kpis"></div>
+    <div class="card">
+      <h2>Rotinas automáticas</h2>
+      <p class="nota">Cada rotina tem um intervalo esperado. <span class="selo v">ok</span> rodou no prazo · <span class="selo a">atenção</span> atrasada, com erro nas últimas 24 h ou job esperando na fila · <span class="selo r">parada</span> sem rodar há mais de 3× o intervalo. Os horários são de Brasília.</p>
+      <div class="rolagem"><table class="tabela" id="t-status"></table></div>
+    </div>
+    <div class="card">
+      <h2>Pedidos por dia (Tiny)</h2>
+      <p class="nota">Pedidos válidos pela data do pedido. A Amazon entra no Tiny cerca de 1 dia depois da venda, por isso hoje e ontem costumam vir menores nela. Dia útil com bem menos pedidos que o normal pode ser sincronização travada.</p>
+      <div class="rolagem"><table class="tabela" id="t-st-dias"></table></div>
     </div>
   </main>
 </section>

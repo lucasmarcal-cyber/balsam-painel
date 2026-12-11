@@ -124,6 +124,9 @@ async function abrirPainel() {
   }
   clearInterval(timer);
   timer = setInterval(carregar, 5 * 60 * 1000);
+  carregarStatus(true);
+  clearInterval(window._stTimer);
+  window._stTimer = setInterval(() => carregarStatus(window.ABA !== "status"), 5 * 60 * 1000);
 }
 
 /* ---------- período ---------- */
@@ -323,7 +326,7 @@ function trocarAba(aba, canal) {
   if (aba === "canal") CN.canal = canal || CN.canal || "Mercado Livre";
   const menu = aba === "custos" ? "produto" : aba;
   document.querySelectorAll("#abas button").forEach((b) => b.classList.toggle("ativo", b.dataset.aba === menu && (aba !== "canal" || b.dataset.canal === CN.canal)));
-  ["painel", "margem", "produto", "dre", "repasses", "canal", "difal", "vc", "simul", "lanc", "custos", "dev"].forEach((x) => $("aba-" + x).classList.toggle("hidden", x !== aba));
+  ["painel", "margem", "produto", "dre", "repasses", "canal", "difal", "vc", "simul", "lanc", "custos", "dev", "status"].forEach((x) => $("aba-" + x).classList.toggle("hidden", x !== aba));
   $("periodos").classList.toggle("hidden", !["painel", "margem", "produto", "repasses", "canal"].includes(aba));
   window.ABA = aba;
   if (aba === "painel") aviso(window._avisoPainel || ""); else aviso("");
@@ -338,6 +341,7 @@ function trocarAba(aba, canal) {
   if (aba === "canal") carregarCanal();
   if (aba === "produto") carregarProduto();
   if (aba === "dev") carregarDev();
+  if (aba === "status") carregarStatus();
 }
 document.querySelectorAll("#abas button").forEach((b) => b.addEventListener("click", () => trocarAba(b.dataset.aba, b.dataset.canal)));
 document.querySelectorAll(".pr-subabas [data-ir]").forEach((b) => b.addEventListener("click", () => trocarAba(b.dataset.ir)));
@@ -2689,3 +2693,66 @@ sb.auth.onAuthStateChange((ev) => {
   if (ev === "PASSWORD_RECOVERY") setTimeout(mostrarNovaSenha, 0);
 });
 iniciar();
+
+
+/* ---------- status do sistema ---------- */
+const ST_ROT = { ok: ["ok", "v"], atencao: ["atenção", "a"], erro: ["parada", "r"], desligada: ["desligada", "n"] };
+const stHora = (t) => (t ? new Date(t).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—");
+const stHa = (t) => {
+  if (!t) return "";
+  const m = Math.round((Date.now() - new Date(t)) / 60000);
+  return m < 1 ? "agora" : m < 60 ? `há ${m} min` : m < 48 * 60 ? `há ${Math.floor(m / 60)} h ${m % 60 ? (m % 60) + " min" : ""}` : `há ${Math.floor(m / 1440)} dias`;
+};
+const stInt = (m) => (m >= 1440 ? `${m / 1440} dia` : m >= 60 ? `${m / 60} h` : `${m} min`);
+
+async function carregarStatus(soPonto) {
+  const { data: s, error } = await sb.rpc("status_sistema");
+  const ponto = $("st-ponto");
+  if (error || !s) {
+    if (ponto) ponto.className = "st-ponto atencao";
+    if (!soPonto) $("st-geral").textContent = "Erro ao ler o status: " + (error ? error.message : "sem resposta");
+    return;
+  }
+  ponto.className = "st-ponto " + s.geral;
+  $("menu-status").title = s.geral === "ok" ? "Tudo funcionando" : `${s.alertas.length} alerta(s) no status do sistema`;
+  if (soPonto) return;
+  const nErro = s.alertas.filter((x) => x.nivel === "erro").length;
+  const titulo = s.geral === "ok" ? "Tudo funcionando" : s.geral === "erro" ? `Problema: ${nErro} item(ns) parado(s)` : `Atenção: ${s.alertas.length} ponto(s) para olhar`;
+  $("st-geral").className = "card st-topo " + s.geral;
+  $("st-geral").innerHTML = `<span class="st-luz"></span><div><b>${titulo}</b><small>Conferido ${stHora(s.agora)} · atualiza sozinho a cada 5 min</small></div>`;
+  $("st-alertas").innerHTML = s.alertas.length
+    ? s.alertas.map((x) => `<div class="st-alerta ${x.nivel}">${x.nivel === "erro" ? "⛔" : "⚠️"} ${esc(x.texto)}</div>`).join("")
+    : `<p class="nota">Nenhum alerta. Todas as rotinas rodaram no prazo e não há pendências fora do normal.</p>`;
+  const ped = s.pedidos.dias || [], hoje = ped[0], ontem = ped[1];
+  const pend = (s.margem.pendentes || []).reduce((t, x) => t + x.total, 0);
+  const nOk = s.rotinas.filter((r) => r.estado === "ok").length;
+  $("st-kpis").innerHTML = `
+    <div class="card kpi"><span class="rot">Rotinas no prazo</span><b>${nOk} de ${s.rotinas.length}</b><small>${s.rotinas.length - nOk ? s.rotinas.length - nOk + " com atenção" : "todas ok"}</small></div>
+    <div class="card kpi"><span class="rot">Último job do worker</span><b>${stHa(s.fila.ult_fim) || "—"}</b><small>${int(s.fila.pendentes)} na fila · ${int(s.fila.processando)} rodando</small></div>
+    <div class="card kpi"><span class="rot">Margem recalculada</span><b>${stHa(s.margem.ult_calculo) || "—"}</b><small>${int(s.margem.sem_custo_30d)} itens sem custo (30 d)</small></div>
+    <div class="card kpi"><span class="rot">Pedidos hoje / ontem</span><b>${int(hoje && hoje.n)} / ${int(ontem && ontem.n)}</b><small>normal ~${int(s.pedidos.mediana)}/dia</small></div>
+    <div class="card kpi"><span class="rot">Esperando dados do canal</span><b>${int(pend)} itens</b><small>${(s.margem.pendentes || []).map((x) => `${esc(x.canal)} ${int(x.total)}`).join(" · ") || "nenhum"}</small></div>`;
+  $("t-status").innerHTML = `<tr><th>Rotina</th><th>Situação</th><th>Último sucesso</th><th>Esperado a cada</th><th class="num">Erros 24 h</th><th>Última execução</th></tr>` +
+    s.rotinas.map((r) => {
+      const [rot, cls] = ST_ROT[r.estado] || [r.estado, "n"];
+      const extra = r.presos ? ` · ${r.presos} job travado` : r.pend_atrasados ? ` · ${r.pend_atrasados} esperando` : "";
+      return `<tr><td><b>${esc(r.nome)}</b><small>${esc(r.grupo)}${r.tipo === "banco" ? " · no banco" : ""}</small></td>
+        <td><span class="selo ${cls}">${rot}</span>${extra ? `<small>${extra}</small>` : ""}</td>
+        <td>${stHora(r.ult_completo)}<small>${stHa(r.ult_completo)}</small></td>
+        <td>${stInt(r.intervalo)}</td>
+        <td class="num ${r.erros_24h ? "pct-a" : ""}" ${r.ult_erro ? `title="${esc(r.ult_erro)}"` : ""}>${int(r.erros_24h)}</td>
+        <td class="st-res">${esc(r.erros_24h && r.ult_erro ? "Erro: " + r.ult_erro : r.ult_resultado || "")}</td></tr>`;
+    }).join("");
+  const canais = ["Mercado Livre", "Amazon", "Shopee", "TikTok Shop"];
+  const med = Number(s.pedidos.mediana) || 0, hojeIso = ped[0] ? ped[0].d : "";
+  $("t-st-dias").innerHTML = `<tr><th>Dia</th><th class="num">Pedidos</th><th class="num">Valor</th>${canais.map((c) => `<th class="num">${c === "TikTok Shop" ? "TikTok" : c}</th>`).join("")}<th class="num">Outros</th></tr>` +
+    ped.map((d) => {
+      const outros = Object.entries(d.canais || {}).filter(([c]) => !canais.includes(c)).reduce((t, [, n]) => t + n, 0);
+      const baixo = d.d !== hojeIso && med && d.n < 0.7 * med;
+      const dt = new Date(d.d + "T12:00").toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" });
+      return `<tr><td>${dt}${d.d === hojeIso ? " <small>(parcial)</small>" : ""}</td>
+        <td class="num ${baixo ? "st-baixo" : ""}" ${baixo ? 'title="Abaixo de 70% do normal"' : ""}>${int(d.n)}</td><td class="num">${brl(d.v)}</td>
+        ${canais.map((c) => `<td class="num">${int((d.canais || {})[c])}</td>`).join("")}<td class="num">${int(outros)}</td></tr>`;
+    }).join("");
+}
+$("st-atualizar").addEventListener("click", () => carregarStatus(false));
