@@ -768,7 +768,68 @@ async function adsCarregar(atual) {
     return ($("ads-kpis").innerHTML = `<div class="card kpi"><span class="rot">Erro</span><small>${esc(error.message)}</small></div>`);
   }
   ADS.dados = data; renderAds();
+  const t = await sb.rpc("amz_ads_termos_painel", { p_de: $("de").value || null, p_ate: $("ate").value || null });
+  if (!atual()) return;
+  ADS.termos = t.error ? { erro: t.error.message } : t.data; renderTermos();
 }
+
+const TERMO_FILTROS = { "": "Todos", negativar: "Negativar", baixar: "Baixar lance", promover: "Promover", palavra: "Palavras", asin: "Páginas de produto (ASIN)" };
+const TERMO_ACAO = { negativar: ["Negativar", "r"], baixar: ["Baixar lance", "a"], promover: ["Promover", "v"] };
+function renderTermos() {
+  const d = ADS.termos;
+  if (!d) return;
+  if (d.erro) { $("t-ads-termos").innerHTML = `<tr><td>Erro: ${esc(d.erro)}</td></tr>`; return; }
+  if (!d.tem_dados) {
+    $("ads-termos-kpis").innerHTML = ""; $("ads-termos-filtro").innerHTML = "";
+    $("t-ads-termos").innerHTML = `<tr><td>Os termos de busca ainda estão sendo carregados da Amazon (últimos 90 dias). Volte em algumas horas.</td></tr>`;
+    return;
+  }
+  const T = d.totais || {}, L0 = d.termos || [];
+  const kpi = (rot, val, sub, cls = "") => `<div class="card kpi ${cls}"><span class="rot">${rot}</span><b>${val}</b><small>${sub}</small></div>`;
+  $("ads-termos-kpis").innerHTML =
+      kpi("Termos com gasto", int(T.termos), `${brl(T.gasto)} investidos · ${brl(T.vendas)} vendidos`)
+    + kpi("Gasto sem venda", brl(T.gasto_sem_venda), `${int(T.termos_sem_venda)} termos não venderam nada · ${pctFmt(T.gasto ? T.gasto_sem_venda / T.gasto : null)} do gasto`, "destaque")
+    + kpi("Para negativar", int(T.negativar), `economia de até ${brl(T.gasto_negativar)} no período`)
+    + kpi("Para promover", int(T.promover), `vendem com ACoS bem abaixo da margem (${pctFmt(d.mc_amazon)})`)
+    + kpi("Páginas de produto (ASIN)", brl(T.gasto_asin), `gasto quando o anúncio aparece em produtos · ${brl(T.vendas_asin)} vendidos`);
+  $("ads-acoes").querySelector("[data-termos]")?.remove();
+  if (T.negativar) {
+    $("ads-acoes").querySelector("p.nota")?.remove();
+    $("ads-acoes").insertAdjacentHTML("afterbegin", `<button class="acao r" data-termos><span class="ponto"></span><span><b>${int(T.negativar)} termo${T.negativar > 1 ? "s" : ""} de busca para negativar (${brl(T.gasto_negativar)} sem venda)</b><small>${esc((d.termos || []).filter((x) => x.acao === "negativar").slice(0, 4).map((x) => x.termo).join(" · "))} — adicionar como negativa na campanha</small></span><i>›</i></button>`);
+    $("ads-acoes").querySelector("[data-termos]").addEventListener("click", () => { ADS.termosFiltro = "negativar"; renderTermos(); $("ads-termos-card").scrollIntoView({ behavior: "smooth", block: "start" }); });
+  }
+  const q = (ADS.termosBusca || "").trim().toLowerCase(), f = ADS.termosFiltro || "";
+  const passa = (x, k) => !k ? true : k === "asin" ? x.asin : k === "palavra" ? !x.asin : x.acao === k;
+  const cont = Object.fromEntries(Object.keys(TERMO_FILTROS).map((k) => [k, L0.filter((x) => passa(x, k)).length]));
+  $("ads-termos-filtro").innerHTML = Object.entries(TERMO_FILTROS).map(([k, v]) =>
+    `<button class="chip${f === k ? " ativo" : ""}" data-k="${k}">${v} <small>${int(cont[k])}</small></button>`).join("");
+  $("ads-termos-filtro").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { ADS.termosFiltro = b.dataset.k; renderTermos(); }));
+  const L = L0.filter((x) => passa(x, f) && (!q || [x.termo, x.alvos, x.campanhas].some((s) => String(s || "").toLowerCase().includes(q))));
+  $("ads-termos-tit").textContent = `Termos de busca · ${int(L.length)} de ${int(L0.length)}`;
+  const mostra = L.slice(0, 300);
+  $("t-ads-termos").innerHTML = `<tr><th>Termo pesquisado</th><th>O que fazer</th><th class="num">Investimento</th><th class="num">Vendas ads</th><th class="num">ACoS</th>
+      <th class="num">Impressões</th><th class="num">Cliques</th><th class="num">CPC</th><th class="num">Conversão</th><th class="num">Pedidos</th></tr>` +
+    (mostra.length ? mostra.map((x) => `<tr><td class="prod">${x.asin
+        ? `página do produto <a class="mini-link" href="https://www.amazon.com.br/dp/${encodeURIComponent(x.termo.toUpperCase())}" target="_blank" rel="noopener">${esc(x.termo.toUpperCase())} ↗</a>`
+        : `<b>${esc(x.termo)}</b>`}<small>${esc(x.campanhas || "")}${x.alvos ? " · alvo: " + esc(x.alvos) : ""}${x.corresp ? " · " + esc(x.corresp.toLowerCase()) : ""}</small></td>
+      <td>${x.acao ? `<span class="selo ${TERMO_ACAO[x.acao][1]}">${TERMO_ACAO[x.acao][0]}</span>` : ""}</td>
+      <td class="num">${brl(x.gasto)}</td><td class="num">${brl(x.vendas)}</td><td class="num">${adsAcos(x.acos, d.mc_amazon)}</td>
+      <td class="num">${int(x.impressoes)}</td><td class="num">${int(x.cliques)}<small>CTR ${pctFmt(x.ctr)}</small></td>
+      <td class="num">${x.cpc != null ? brl(x.cpc) : "—"}</td><td class="num">${pctFmt(x.conv)}</td><td class="num">${int(x.pedidos)}</td></tr>`).join("")
+      + (L.length > mostra.length ? `<tr><td colspan="10" class="nota">Mostrando os 300 de maior gasto. Use a busca, os filtros ou o CSV para ver todos.</td></tr>` : "")
+      : `<tr><td colspan="10">Nenhum termo neste filtro.</td></tr>`);
+}
+$("ads-termos-busca").addEventListener("input", (e) => { ADS.termosBusca = e.target.value; renderTermos(); });
+$("ads-termos-csv").addEventListener("click", () => {
+  const d = ADS.termos; if (!d || !d.termos) return;
+  const f = (v) => (v == null ? "" : String(Math.round(Number(v) * 10000) / 10000).replace(".", ","));
+  const linhas = [["Termo", "Pagina de produto (ASIN)", "O que fazer", "Campanhas", "Alvo", "Correspondencia", "Investimento", "Vendas ads", "ACoS", "Impressoes", "Cliques", "CTR", "CPC", "Conversao", "Pedidos", "Unidades"].join(";")]
+    .concat(d.termos.map((x) => [x.termo.replace(/;/g, ","), x.asin ? "sim" : "", x.acao ? TERMO_ACAO[x.acao][0] : "", (x.campanhas || "").replace(/;/g, ","), (x.alvos || "").replace(/;/g, ","), x.corresp || "",
+      f(x.gasto), f(x.vendas), f(x.acos), x.impressoes, x.cliques, f(x.ctr), f(x.cpc), f(x.conv), x.pedidos, x.unidades].join(";")));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["﻿" + linhas.join("\n")], { type: "text/csv;charset=utf-8" }));
+  a.download = `amazon_ads_termos_${d.periodo.de}_${d.periodo.ate}.csv`; a.click();
+});
 
 const adsAcos = (acos, mc) => (acos == null ? "—"
   : `<span class="${mc != null && acos > mc ? "desce" : mc != null && acos > mc * 0.7 ? "alerta" : "sobe"}">${pctFmt(acos)}</span>`);
@@ -863,8 +924,8 @@ function renderAdsSkus() {
   $("ads-filtro").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { ADS.filtro = b.dataset.k; renderAdsSkus(); }));
   const L = adsFiltrar(S);
   $("ads-sku-tit").textContent = `Anúncios (por SKU) · ${int(L.length)} de ${int(S.length)}`;
-  $("t-ads-sku").innerHTML = `<tr><th>Anúncio</th><th class="num">Investimento</th><th class="num">Vendas ads</th><th class="num">ACoS<small>máximo</small></th><th class="num">ROAS</th>
-      <th class="num">Cliques</th><th class="num">CPC</th><th class="num">Conversão</th><th class="num">Pedidos</th><th class="num">Lucro est.</th><th class="num">TACoS<small>do SKU</small></th></tr>` +
+  $("t-ads-sku").innerHTML = `<tr><th>Anúncio</th><th class="num">Investimento</th><th class="num">Vendas ads</th><th class="num">ACoS<br><small>máximo</small></th><th class="num">ROAS</th>
+      <th class="num">Cliques</th><th class="num">CPC</th><th class="num">Conversão</th><th class="num">Pedidos</th><th class="num">Lucro est.</th><th class="num">TACoS<br><small>do SKU</small></th></tr>` +
     (L.length ? L.map((s) => `<tr><td class="prod">${esc(s.nome || s.sku)}<small>${esc(s.sku)} · <a class="mini-link" href="https://www.amazon.com.br/dp/${encodeURIComponent(s.asin || "")}" target="_blank" rel="noopener">${esc(s.asin || "")} ↗</a> · ${esc(s.campanhas || "")}</small></td>
       <td class="num">${brl(s.gasto)}</td><td class="num">${brl(s.vendas)}</td>
       <td class="num">${adsAcos(s.acos, s.mc)}<small>${s.mc != null ? pctFmt(s.mc) : "sem margem"}</small></td>
