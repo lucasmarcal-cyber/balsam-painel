@@ -591,17 +591,17 @@ $("btn-novo-kit").addEventListener("click", () => editarKit(null, true));
 // O que cada canal já tem integrado. "ok" = dado real; "parcial" = só pelo Tiny; "espera" = aguardando integração.
 const CANAIS = {
   "Mercado Livre": { curto: "ml", integ: { Pedidos: "ok", Taxas: "ok", "Estoque Full": "ok", Devoluções: "ok", Perguntas: "ok" },
-    subs: ["geral", "abc", "acoes", "estoque", "devolucoes", "perguntas", "qualidade"] },
+    subs: ["geral", "abc", "nf", "acoes", "estoque", "devolucoes", "perguntas", "qualidade"] },
   Amazon: { curto: "amazon", integ: { Pedidos: "ok", Taxas: "ok", "Estoque FBA": "ok", Reembolsos: "ok", Publicidade: "ok", Perguntas: "sem API" },
-    subs: ["geral", "abc", "ads", "acoes", "estoque", "devolucoes", "perguntas"] },
+    subs: ["geral", "abc", "ads", "nf", "acoes", "estoque", "devolucoes", "perguntas"] },
   Shopee: { curto: "shopee", integ: { Pedidos: "ok", Taxas: "ok", Estoque: "parcial", Devoluções: "ok", Perguntas: "espera" },
-    subs: ["geral", "abc", "acoes", "estoque", "devolucoes", "perguntas"],
+    subs: ["geral", "abc", "nf", "acoes", "estoque", "devolucoes", "perguntas"],
     aviso: "Shopee conectada em 07/12. A margem usa o repasse real da Shopee (comissão, taxas, cupom e frete) assim que o repasse do pedido é lido; antes disso o pedido aparece com o valor do Tiny." },
   "TikTok Shop": { curto: "tiktok", integ: { Pedidos: "parcial", Taxas: "espera", Estoque: "parcial", Devoluções: "espera", Perguntas: "espera" },
-    subs: ["geral", "abc", "acoes", "estoque", "devolucoes", "perguntas"],
+    subs: ["geral", "abc", "nf", "acoes", "estoque", "devolucoes", "perguntas"],
     aviso: "Integração com o TikTok Shop em andamento (aguardando o gerente de contas e o app no Partner Center). Pedidos e estoque vêm do Tiny; a margem ainda não desconta as taxas do TikTok, por isso aparece alta." },
 };
-const SUB_NOME = { geral: "Visão geral", abc: "Curva ABC", ads: "Publicidade", acoes: "Ações do dia", estoque: "Estoque", devolucoes: "Devoluções e reclamações", perguntas: "Perguntas", qualidade: "Qualidade do Full" };
+const SUB_NOME = { geral: "Visão geral", abc: "Curva ABC", ads: "Publicidade", nf: "NF a regularizar", acoes: "Ações do dia", estoque: "Estoque", devolucoes: "Devoluções e reclamações", perguntas: "Perguntas", qualidade: "Qualidade do Full" };
 const CN = { canal: "Mercado Livre", sub: {}, dados: null, req: 0 };
 const ROT_INDISP = { damaged: "avaria", lost: "extraviado", withdrawal: "em retirada", internal_process: "processo interno",
   transfer: "em transferência", noFiscalCoverage: "sem cobertura fiscal", not_supported: "não suportado", in_transit: "em trânsito",
@@ -644,6 +644,7 @@ async function carregarCanal() {
   $("cn-kpis").innerHTML = `<div class="card kpi"><span class="rot">Carregando…</span><b>—</b></div>`;
   abcCarregar("canal", CN.canal, () => req === CN.req);
   if (cfg.subs.includes("ads")) adsCarregar(() => req === CN.req);
+  nfCarregar(() => req === CN.req);
   const { data, error } = await sb.rpc("canal_painel", { p_canal: CN.canal, p_de: $("de").value || null, p_ate: $("ate").value || null });
   if (req !== CN.req) return; // outra carga mais nova já começou
   if (error) {
@@ -967,6 +968,113 @@ $("ads-csv").addEventListener("click", () => {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["﻿" + linhas.join("\n")], { type: "text/csv;charset=utf-8" }));
   a.download = `amazon_ads_${d.periodo.de}_${d.periodo.ate}.csv`; a.click();
+});
+
+/* ---------- NF A REGULARIZAR (cancelados com NF e não entregues) ---------- */
+const NF = { dados: null, status: "pendentes", tipo: "", busca: "" };
+const NF_ST = {
+  cancelar_nf: ["Cancelar a NF (dentro das 24 h)", "r"], emitir_entrada: ["Emitir NF de entrada", "r"],
+  aguardando_retorno: ["Não entregue · aguardando voltar", "a"], sem_nota: ["NF ainda não lida", "n"],
+  ml_auto: ["ML fez a NF de devolução (provável)", "v"], nf_cancelada: ["NF cancelada", "v"], nf_entrada: ["NF de entrada emitida", "v"], manual: ["Marcado como resolvido", "v"],
+};
+const NF_PEND = ["cancelar_nf", "emitir_entrada", "aguardando_retorno", "sem_nota"];
+const NF_TIPO = { cancelado: "Cancelado depois da NF", nao_entregue: "Não entregue (voltando)", devolucao: "Devolução do comprador" };
+const NF_MANUAL = { nf_cancelada: "NF cancelada", nf_entrada: "NF de entrada emitida", ml_automatica: "Devolução feita pelo ML", nao_precisa: "Não precisa (outro motivo)" };
+
+async function nfCarregar(atual) {
+  $("nf-kpis").innerHTML = `<div class="card kpi"><span class="rot">Carregando…</span><b>—</b></div>`;
+  const { data, error } = await sb.rpc("nf_regularizar_painel", { p_canal: CN.canal, p_de: $("de").value || null, p_ate: $("ate").value || null });
+  if (!atual()) return;
+  if (error) { NF.dados = null; $("nf-kpis").innerHTML = `<div class="card kpi"><span class="rot">Erro</span><small>${esc(error.message)}</small></div>`; return; }
+  NF.dados = data; renderNf();
+}
+
+function nfFiltrar(L, st, tp) {
+  const q = NF.busca.trim().toLowerCase();
+  return L.filter((x) => (st === "pendentes" ? NF_PEND.includes(x.status) : !st || x.status === st)
+    && (!tp || x.tipo === tp)
+    && (!q || [x.numero, x.pedido_canal, x.nf, x.cliente, x.motivo, x.entrada, x.manual_nf].some((v) => String(v || "").toLowerCase().includes(q))));
+}
+
+function renderNf() {
+  const d = NF.dados; if (!d) return;
+  const L = d.itens || [];
+  const soma = (f) => L.filter(f).reduce((a, x) => a + Number(x.valor || 0), 0);
+  const kpi = (rot, val, sub, cls = "") => `<div class="card kpi ${cls}"><span class="rot">${rot}</span><b>${val}</b><small>${sub}</small></div>`;
+  const pend = L.filter((x) => NF_PEND.includes(x.status));
+  $("nf-kpis").innerHTML =
+      kpi("Pendentes de regularizar", int(pend.length), `${brl(soma((x) => NF_PEND.includes(x.status)))} em notas ainda valendo`, "destaque")
+    + kpi("Cancelar a NF (até 24 h)", int(L.filter((x) => x.status === "cancelar_nf").length), "dá para cancelar a nota em vez de emitir NF de entrada")
+    + kpi("Emitir NF de entrada", int(L.filter((x) => x.status === "emitir_entrada").length), brl(soma((x) => x.status === "emitir_entrada")))
+    + kpi("Não entregues voltando", int(L.filter((x) => x.status === "aguardando_retorno").length), "NF de entrada quando o produto chegar")
+    + kpi("Já resolvidos", int(L.filter((x) => !NF_PEND.includes(x.status)).length), "NF cancelada, NF de entrada, ML ou marcado");
+  const fonte = d.notas_lidas_ate ? `Notas fiscais do Tiny lidas de ${dataBr(d.notas_lidas_desde + "T12:00")} até ${dataBr(d.notas_lidas_ate + "T12:00")}.`
+    : "As notas fiscais do Tiny ainda estão sendo carregadas: enquanto isso a situação da NF aparece como “NF ainda não lida”.";
+  $("nf-fonte").textContent = fonte + " A NF de entrada é procurada nas notas de entrada do Tiny (mesmo pedido, chave ou número da NF citado, ou mesmo cliente e valor).";
+  // filtros
+  const cSt = { pendentes: pend.length, "": L.length };
+  Object.keys(NF_ST).forEach((k) => (cSt[k] = L.filter((x) => x.status === k).length));
+  const opSt = [["pendentes", "Pendentes"], ["", "Todos"], ...Object.entries(NF_ST).map(([k, v]) => [k, v[0]])].filter(([k]) => k === "pendentes" || k === "" || cSt[k]);
+  $("nf-filtro-status").innerHTML = opSt.map(([k, v]) => `<button class="chip${NF.status === k ? " ativo" : ""}" data-k="${k}">${v} <small>${int(cSt[k])}</small></button>`).join("");
+  $("nf-filtro-status").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { NF.status = b.dataset.k; renderNf(); }));
+  const base = nfFiltrar(L, NF.status, "");
+  $("nf-filtro-tipo").innerHTML = [["", "Todos os tipos"], ...Object.entries(NF_TIPO)].map(([k, v]) => {
+    const n = k ? base.filter((x) => x.tipo === k).length : base.length;
+    return (k && !n) ? "" : `<button class="chip${NF.tipo === k ? " ativo" : ""}" data-t="${k}">${v} <small>${int(n)}</small></button>`; }).join("");
+  $("nf-filtro-tipo").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { NF.tipo = b.dataset.t; renderNf(); }));
+  const V = nfFiltrar(L, NF.status, NF.tipo);
+  $("nf-titulo").textContent = `NF a regularizar · ${int(V.length)} pedido${V.length === 1 ? "" : "s"} · ${brl(V.reduce((a, x) => a + Number(x.valor || 0), 0))}`;
+  const cont = document.querySelector(`#cn-subabas [data-cont="nf"]`);
+  if (cont) { cont.textContent = pend.length > 99 ? "99+" : pend.length; cont.classList.toggle("hidden", !pend.length); cont.classList.toggle("r", L.some((x) => x.status === "cancelar_nf")); }
+  const linkPed = (x) => x.grupo === "Mercado Livre" && x.pedido_canal ? abrirLink(linkMlVenda(x.pedido_canal), "ML")
+    : "";
+  const mostra = V.slice(0, 400);
+  $("t-nf").innerHTML = `<tr><th>Pedido</th><th>Tipo</th><th>Nota fiscal</th><th>Cancelado / motivo</th><th class="num">Valor</th><th>Situação</th><th></th></tr>` +
+    (mostra.length ? mostra.map((x) => `<tr data-id="${x.id_tiny}">
+      <td class="prod">Tiny ${esc(x.numero || "")}<small>${esc(x.pedido_canal || "")} ${linkPed(x)}<br>${dataBr(x.data_pedido + "T12:00")} · ${esc(x.cliente || "")}${x.uf ? " · " + esc(x.uf) : ""}</small></td>
+      <td>${esc(NF_TIPO[x.tipo] || x.tipo)}<small>Tiny: ${esc(x.situacao_tiny || "")}${x.canal_status ? " · canal: " + esc(x.canal_status) : ""}</small></td>
+      <td>${x.nf ? `NF ${esc(x.nf)}${x.nf_serie ? "-" + esc(x.nf_serie) : ""}<small>${x.nf_data ? dataBr(x.nf_data + "T12:00") : ""}${x.nf_situacao ? " · " + esc(x.nf_situacao) : ""}</small>` : '<span class="pend">não lida</span>'}
+        ${x.entrada ? `<small>entrada NF ${esc(x.entrada)} em ${dataBr(x.entrada_data + "T12:00")}</small>` : ""}</td>
+      <td>${x.cancelado_em ? dataHoraBr(x.cancelado_em) : "—"}<small>${esc(x.motivo || "")}${x.quem_cancelou ? " · por " + esc(String(x.quem_cancelou).toLowerCase()) : ""}</small></td>
+      <td class="num">${brl(x.valor)}</td>
+      <td><span class="selo ${(NF_ST[x.status] || ["", "n"])[1]}">${esc((NF_ST[x.status] || [x.status])[0])}</span>
+        ${x.manual ? `<small>${esc(NF_MANUAL[x.manual] || x.manual)}${x.manual_nf ? " · NF " + esc(x.manual_nf) : ""}${x.marcado_por ? " · " + esc(x.marcado_por) : ""}${x.manual_obs ? " · " + esc(x.manual_obs) : ""}</small>` : ""}</td>
+      <td class="num">${x.manual ? `<button class="mini sec" data-desfazer>Desfazer</button>` : `<button class="mini" data-marcar>Marcar</button>`}</td></tr>`).join("")
+      + (V.length > mostra.length ? `<tr><td colspan="7" class="nota">Mostrando 400 de ${int(V.length)}. Use a busca, os filtros ou o CSV.</td></tr>` : "")
+      : `<tr><td colspan="7">Nada neste filtro. 👍</td></tr>`);
+  $("t-nf").querySelectorAll("[data-marcar]").forEach((b) => b.addEventListener("click", () => nfForm(b.closest("tr"))));
+  $("t-nf").querySelectorAll("[data-desfazer]").forEach((b) => b.addEventListener("click", () => nfMarcar(Number(b.closest("tr").dataset.id), "pendente")));
+}
+
+function nfForm(tr) {
+  const id = Number(tr.dataset.id);
+  const x = (NF.dados?.itens || []).find((i) => i.id_tiny === id); if (!x) return;
+  tr.querySelector("td:last-child").innerHTML = `<div class="nf-form">
+    <select data-sit>${Object.entries(NF_MANUAL).map(([k, v]) => `<option value="${k}"${(x.grupo === "Mercado Livre" && k === "ml_automatica" && x.status === "ml_auto") || (k === "nf_entrada" && x.status !== "ml_auto") ? " selected" : ""}>${v}</option>`).join("")}</select>
+    <input data-nfe placeholder="Nº NF de entrada" value="${esc(x.entrada || "")}">
+    <input data-obs placeholder="Observação">
+    <button class="mini" data-ok>Salvar</button> <button class="mini sec" data-cancel>Cancelar</button></div>`;
+  tr.querySelector("[data-cancel]").onclick = renderNf;
+  tr.querySelector("[data-ok]").onclick = () => nfMarcar(id, tr.querySelector("[data-sit]").value, tr.querySelector("[data-nfe]").value, tr.querySelector("[data-obs]").value);
+}
+
+async function nfMarcar(id, sit, nfe, obs) {
+  const { error } = await sb.rpc("nf_regularizar_marcar", { p_id_tiny: id, p_situacao: sit, p_nf_entrada: nfe || null, p_obs: obs || null });
+  if (error) return alert("Erro ao salvar: " + error.message);
+  const req = CN.req; nfCarregar(() => req === CN.req);
+}
+$("nf-busca").addEventListener("input", (e) => { NF.busca = e.target.value; renderNf(); });
+$("nf-csv").addEventListener("click", () => {
+  const d = NF.dados; if (!d) return;
+  const f = (v) => (v == null ? "" : String(v).replace(/;/g, ",").replace(/\n/g, " "));
+  const V = nfFiltrar(d.itens || [], NF.status, NF.tipo);
+  const linhas = [["Pedido Tiny", "Pedido no canal", "Canal", "Data do pedido", "Cliente", "UF", "Tipo", "Situacao Tiny", "Status no canal", "NF", "Serie", "Data NF", "Situacao NF", "Cancelado em", "Motivo", "Quem cancelou", "Valor", "Situacao", "NF de entrada", "Data entrada", "Marcado", "NF entrada (manual)", "Observacao"].join(";")]
+    .concat(V.map((x) => [x.numero, x.pedido_canal, x.canal, x.data_pedido, f(x.cliente), x.uf, NF_TIPO[x.tipo] || x.tipo, x.situacao_tiny, x.canal_status, x.nf, x.nf_serie, x.nf_data, f(x.nf_situacao),
+      x.cancelado_em, f(x.motivo), f(x.quem_cancelou), String(x.valor ?? "").replace(".", ","), (NF_ST[x.status] || [x.status])[0], x.entrada, x.entrada_data,
+      x.manual ? NF_MANUAL[x.manual] || x.manual : "", f(x.manual_nf), f(x.manual_obs)].map((v) => v ?? "").join(";")));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["﻿" + linhas.join("\n")], { type: "text/csv;charset=utf-8" }));
+  a.download = `nf_a_regularizar_${(d.canal || "").replace(/\s+/g, "_")}_${d.periodo.de}_${d.periodo.ate}.csv`; a.click();
 });
 
 const seloCob = (c, venda) => (c == null ? (Number(venda) > 0 ? "—" : '<span class="selo n">sem vendas</span>')

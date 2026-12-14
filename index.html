@@ -429,6 +429,21 @@
       </div>
     </section>
 
+    <section class="cn-sec hidden" data-sec="nf">
+      <div class="card">
+        <div class="linha-titulo"><h2 id="nf-titulo">NF a regularizar</h2>
+          <div class="acoes"><input id="nf-busca" placeholder="Buscar pedido, NF ou cliente…"><button id="nf-csv" class="sec">CSV</button></div></div>
+        <p class="nota">Pedidos com <b>nota fiscal emitida</b> que não viraram venda: <b>cancelados depois da NF</b> (o Tiny emite a nota assim que o pagamento é aprovado) e <b>não entregues</b> (a transportadora não conseguiu entregar e o pedido volta para vocês). Enquanto a NF de saída estiver valendo, o imposto dela conta. Para regularizar: <b>cancelar a NF</b> (até 24 h depois da emissão) ou <b>emitir NF de entrada</b> (devolução). Mostra os pedidos do período da barra do topo e todos os que ainda estão pendentes desde 01/09.</p>
+        <p class="nota" id="nf-fonte"></p>
+      </div>
+      <div class="kpis kpis-5" id="nf-kpis"></div>
+      <div class="card">
+        <div class="chips" id="nf-filtro-status"></div>
+        <div class="chips" id="nf-filtro-tipo" style="margin-top:8px"></div>
+        <div class="rolagem alta"><table class="tabela" id="t-nf"></table></div>
+      </div>
+    </section>
+
     <section class="cn-sec hidden" data-sec="acoes">
       <div class="card"><h2>Ações do dia</h2><p class="nota">O que precisa de você hoje neste canal, do mais urgente para o menos urgente.</p><div id="cn-acoes" class="acoes-lista"></div></div>
     </section>
