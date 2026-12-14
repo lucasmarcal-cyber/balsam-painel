@@ -592,8 +592,8 @@ $("btn-novo-kit").addEventListener("click", () => editarKit(null, true));
 const CANAIS = {
   "Mercado Livre": { curto: "ml", integ: { Pedidos: "ok", Taxas: "ok", "Estoque Full": "ok", Devoluções: "ok", Perguntas: "ok" },
     subs: ["geral", "abc", "acoes", "estoque", "devolucoes", "perguntas", "qualidade"] },
-  Amazon: { curto: "amazon", integ: { Pedidos: "ok", Taxas: "ok", "Estoque FBA": "ok", Reembolsos: "ok", Perguntas: "sem API" },
-    subs: ["geral", "abc", "acoes", "estoque", "devolucoes", "perguntas"] },
+  Amazon: { curto: "amazon", integ: { Pedidos: "ok", Taxas: "ok", "Estoque FBA": "ok", Reembolsos: "ok", Publicidade: "ok", Perguntas: "sem API" },
+    subs: ["geral", "abc", "ads", "acoes", "estoque", "devolucoes", "perguntas"] },
   Shopee: { curto: "shopee", integ: { Pedidos: "ok", Taxas: "ok", Estoque: "parcial", Devoluções: "ok", Perguntas: "espera" },
     subs: ["geral", "abc", "acoes", "estoque", "devolucoes", "perguntas"],
     aviso: "Shopee conectada em 07/12. A margem usa o repasse real da Shopee (comissão, taxas, cupom e frete) assim que o repasse do pedido é lido; antes disso o pedido aparece com o valor do Tiny." },
@@ -601,7 +601,7 @@ const CANAIS = {
     subs: ["geral", "abc", "acoes", "estoque", "devolucoes", "perguntas"],
     aviso: "Integração com o TikTok Shop em andamento (aguardando o gerente de contas e o app no Partner Center). Pedidos e estoque vêm do Tiny; a margem ainda não desconta as taxas do TikTok, por isso aparece alta." },
 };
-const SUB_NOME = { geral: "Visão geral", abc: "Curva ABC", acoes: "Ações do dia", estoque: "Estoque", devolucoes: "Devoluções e reclamações", perguntas: "Perguntas", qualidade: "Qualidade do Full" };
+const SUB_NOME = { geral: "Visão geral", abc: "Curva ABC", ads: "Publicidade", acoes: "Ações do dia", estoque: "Estoque", devolucoes: "Devoluções e reclamações", perguntas: "Perguntas", qualidade: "Qualidade do Full" };
 const CN = { canal: "Mercado Livre", sub: {}, dados: null, req: 0 };
 const ROT_INDISP = { damaged: "avaria", lost: "extraviado", withdrawal: "em retirada", internal_process: "processo interno",
   transfer: "em transferência", noFiscalCoverage: "sem cobertura fiscal", not_supported: "não suportado", in_transit: "em trânsito",
@@ -627,6 +627,7 @@ function cnTrocarSub(sub) {
   document.querySelectorAll("#cn-subabas button").forEach((b) => b.classList.toggle("ativo", b.dataset.sub === sub));
   document.querySelectorAll("#aba-canal .cn-sec").forEach((s) => s.classList.toggle("hidden", s.dataset.sec !== sub));
   if (sub === "geral" && CN.dados) cnGrafico();
+  if (sub === "ads" && ADS.dados) adsGrafico();
 }
 
 async function carregarCanal() {
@@ -642,6 +643,7 @@ async function carregarCanal() {
   cnTrocarSub(cnSub());
   $("cn-kpis").innerHTML = `<div class="card kpi"><span class="rot">Carregando…</span><b>—</b></div>`;
   abcCarregar("canal", CN.canal, () => req === CN.req);
+  if (cfg.subs.includes("ads")) adsCarregar(() => req === CN.req);
   const { data, error } = await sb.rpc("canal_painel", { p_canal: CN.canal, p_de: $("de").value || null, p_ate: $("ate").value || null });
   if (req !== CN.req) return; // outra carga mais nova já começou
   if (error) {
@@ -752,6 +754,159 @@ function cnGrafico() {
       scales: { x: { grid: { display: false } }, y: { ticks: { callback: (v) => "R$ " + Number(v).toLocaleString("pt-BR") } } } },
   });
 }
+
+/* ---------- PUBLICIDADE AMAZON (Sponsored Products) ---------- */
+const ADS = { dados: null, filtro: "", busca: "" };
+const ADS_FILTROS = { "": "Todos", prejuizo: "Dando prejuízo", acima: "ACoS acima do máximo", semvenda: "Gasto sem venda", bons: "Dando lucro" };
+
+async function adsCarregar(atual) {
+  $("ads-kpis").innerHTML = `<div class="card kpi"><span class="rot">Carregando…</span><b>—</b></div>`;
+  const { data, error } = await sb.rpc("amz_ads_painel", { p_de: $("de").value || null, p_ate: $("ate").value || null });
+  if (!atual()) return;
+  if (error) {
+    ADS.dados = null;
+    return ($("ads-kpis").innerHTML = `<div class="card kpi"><span class="rot">Erro</span><small>${esc(error.message)}</small></div>`);
+  }
+  ADS.dados = data; renderAds();
+}
+
+const adsAcos = (acos, mc) => (acos == null ? "—"
+  : `<span class="${mc != null && acos > mc ? "desce" : mc != null && acos > mc * 0.7 ? "alerta" : "sobe"}">${pctFmt(acos)}</span>`);
+const adsLucro = (v) => (v == null ? '<span class="pend">—</span>' : `<span class="${v < 0 ? "desce" : "sobe"}">${brl(v)}</span>`);
+const adsVar = (a, b, inverso) => {
+  if (a == null || !b) return "";
+  const v = (a - b) / b, bom = inverso ? v <= 0 : v >= 0;
+  return `<em class="${bom ? "sobe" : "desce"}">${v >= 0 ? "▲" : "▼"} ${pctFmt(Math.abs(v))}</em>`;
+};
+function adsFiltrar(L) {
+  const f = ADS.filtro, q = ADS.busca.trim().toLowerCase();
+  return L.filter((s) => {
+    if (q && ![s.sku, s.asin, s.nome, s.campanhas].some((x) => String(x || "").toLowerCase().includes(q))) return false;
+    if (f === "prejuizo") return s.lucro != null && s.lucro < 0;
+    if (f === "acima") return s.acos != null && s.mc != null && s.acos > s.mc;
+    if (f === "semvenda") return Number(s.gasto) > 0 && !Number(s.vendas);
+    if (f === "bons") return s.lucro != null && s.lucro > 0;
+    return true;
+  });
+}
+
+function renderAds() {
+  const d = ADS.dados; if (!d) return;
+  const K = d.kpis || {}, A = K.ant || {};
+  const kpi = (rot, val, sub, cls = "") => `<div class="card kpi ${cls}"><span class="rot">${rot}</span><b>${val}</b><small>${sub}</small></div>`;
+  const vsAnt = "<span class='vs'> vs período anterior</span>";
+  $("ads-kpis").innerHTML =
+      kpi("Investimento", brl(K.gasto), `${adsVar(K.gasto, A.gasto, true)}${A.gasto ? vsAnt : ""}`, "destaque")
+    + kpi("Vendas pelos anúncios", brl(K.vendas), `ROAS ${K.roas != null ? String(K.roas).replace(".", ",") : "—"} · ${int(K.pedidos)} pedidos ${adsVar(K.vendas, A.vendas)}`)
+    + kpi("ACoS", adsAcos(K.acos, K.mc_amazon), `máximo ${pctFmt(K.mc_amazon)} (margem antes de Ads) ${A.acos != null ? `· antes ${pctFmt(A.acos)}` : ""}`)
+    + kpi("TACoS", pctFmt(K.tacos), `${pctFmt(K.pct_vendas_ads)} das vendas Amazon vieram de anúncio ${A.tacos != null ? `· antes ${pctFmt(A.tacos)}` : ""}`)
+    + kpi("Margem Amazon depois dos Ads", `<span class="${Number(K.margem_apos_ads) < 0 ? "desce" : "sobe"}">${pctFmt(K.mc_apos_ads)}</span>`,
+        `${brl(K.margem_apos_ads)} · antes dos Ads ${pctFmt(K.mc_amazon)} (${brl(K.margem_amazon)}) sobre ${brl(K.fat_amazon)}`);
+  $("ads-kpis2").innerHTML =
+      kpi("Impressões", int(K.impressoes), `${adsVar(K.impressoes, A.impressoes)}${A.impressoes ? vsAnt : ""}`)
+    + kpi("Cliques", int(K.cliques), `CTR ${pctFmt(K.ctr)} ${adsVar(K.cliques, A.cliques)}`)
+    + kpi("Custo por clique (CPC)", K.cpc != null ? brl(K.cpc) : "—", `${A.cpc != null ? `antes ${brl(A.cpc)} ` : ""}${adsVar(K.cpc, A.cpc, true)}`)
+    + kpi("Conversão", pctFmt(K.conv), "pedidos ÷ cliques")
+    + kpi("Unidades pelos anúncios", int(K.unidades), `${int(K.pedidos)} pedidos`);
+  $("ads-atual").textContent = d.ultimo_dia ? `dados até ${dataBr(d.ultimo_dia + "T12:00")}${d.atualizado_em ? " · lido " + dataHoraBr(d.atualizado_em) : ""}` : "sem dados de publicidade";
+
+  // o que fazer
+  const S = d.skus || [], acoes = [];
+  const prej = S.filter((s) => s.lucro != null && s.lucro < -10).sort((a, b) => a.lucro - b.lucro);
+  if (prej.length) acoes.push({ nivel: "r", titulo: `${int(prej.length)} anúncio${prej.length > 1 ? "s" : ""} dando prejuízo (${brl(prej.reduce((s, x) => s + Number(x.lucro), 0))})`,
+    detalhe: prej.slice(0, 4).map((s) => `${s.sku} ACoS ${pctFmt(s.acos)} × máx. ${pctFmt(s.mc)}`).join(" · ") + " — baixar lance ou pausar", f: "prejuizo" });
+  const sem = S.filter((s) => Number(s.gasto) >= 20 && !Number(s.vendas));
+  if (sem.length) acoes.push({ nivel: "r", titulo: `${int(sem.length)} anúncio${sem.length > 1 ? "s" : ""} gastando sem vender (${brl(sem.reduce((s, x) => s + Number(x.gasto), 0))})`,
+    detalhe: sem.slice(0, 5).map((s) => s.sku).join(", ") + " — pausar ou rever página/preço", f: "semvenda" });
+  const caro = S.filter((s) => Number(s.cliques) >= 50 && s.conv != null && s.conv < 0.05 && Number(s.vendas));
+  if (caro.length) acoes.push({ nivel: "a", titulo: `${int(caro.length)} anúncio${caro.length > 1 ? "s" : ""} com muitos cliques e pouca conversão (abaixo de 5%)`,
+    detalhe: caro.slice(0, 4).map((s) => `${s.sku} ${pctFmt(s.conv)}`).join(" · ") + " — conferir preço, fotos e avaliações", f: "" });
+  const bons = S.filter((s) => s.lucro != null && s.lucro > 30 && s.mc != null && s.acos != null && s.acos < s.mc * 0.5).sort((a, b) => b.lucro - a.lucro);
+  if (bons.length) acoes.push({ nivel: "n", titulo: `${int(bons.length)} anúncio${bons.length > 1 ? "s" : ""} com folga para investir mais`,
+    detalhe: bons.slice(0, 4).map((s) => `${s.sku} ACoS ${pctFmt(s.acos)} × máx. ${pctFmt(s.mc)}`).join(" · ") + " — subir orçamento/lance", f: "bons" });
+  const semMc = S.filter((s) => s.mc == null && Number(s.gasto) > 0);
+  if (semMc.length) acoes.push({ nivel: "n", titulo: `${int(semMc.length)} anúncio${semMc.length > 1 ? "s" : ""} sem margem calculada`, detalhe: "sem vendas lançadas pela Amazon nos últimos 90 dias: o lucro não pode ser estimado", f: "" });
+  $("ads-acoes").innerHTML = acoes.length ? acoes.map((a, i) => `<button class="acao ${a.nivel}" data-i="${i}"><span class="ponto"></span><span><b>${esc(a.titulo)}</b><small>${esc(a.detalhe)}</small></span><i>›</i></button>`).join("")
+    : `<p class="nota">Nenhum alerta nos anúncios deste período. 👍</p>`;
+  $("ads-acoes").querySelectorAll("[data-i]").forEach((b) => b.addEventListener("click", () => {
+    ADS.filtro = acoes[b.dataset.i].f; renderAdsSkus(); $("ads-sku-tit").scrollIntoView({ behavior: "smooth", block: "start" });
+  }));
+  const cont = document.querySelector(`#cn-subabas [data-cont="ads"]`);
+  if (cont) { const n = prej.length + sem.length; cont.textContent = n; cont.classList.toggle("hidden", !n); cont.classList.add("r"); }
+
+  // campanhas e grupos
+  const cab = (prim, extra = "") => `<tr><th>${prim}</th>${extra}<th class="num">Investimento</th><th class="num">Vendas ads</th><th class="num">ACoS</th><th class="num">ROAS</th>
+    <th class="num">Impressões</th><th class="num">Cliques</th><th class="num">CPC</th><th class="num">Conversão</th><th class="num">Pedidos</th><th class="num">Lucro est.</th></tr>`;
+  const cels = (x) => `<td class="num">${brl(x.gasto)}</td><td class="num">${brl(x.vendas)}</td><td class="num">${adsAcos(x.acos, K.mc_amazon)}</td>
+    <td class="num">${x.roas != null ? String(x.roas).replace(".", ",") : "—"}</td><td class="num">${int(x.impressoes)}</td>
+    <td class="num">${int(x.cliques)}<small>CTR ${pctFmt(x.ctr)}</small></td><td class="num">${x.cpc != null ? brl(x.cpc) : "—"}</td>
+    <td class="num">${pctFmt(x.conv)}</td><td class="num">${int(x.pedidos)}</td><td class="num">${adsLucro(x.lucro)}</td>`;
+  const C = d.campanhas || [];
+  $("t-ads-camp").innerHTML = cab("Campanha", '<th class="num">Anúncios</th>') + (C.length ? C.map((c) =>
+    `<tr><td><b>${esc(c.campanha)}</b><small>${int(c.grupos)} grupo${c.grupos > 1 ? "s" : ""}</small></td><td class="num">${int(c.skus)}</td>${cels(c)}</tr>`).join("")
+    : `<tr><td colspan="12">Sem campanhas com gasto no período.</td></tr>`);
+  const G = d.grupos || [];
+  $("t-ads-grupo").innerHTML = cab("Grupo", '<th>Campanha</th><th class="num">Anúncios</th>') + (G.length ? G.map((g) =>
+    `<tr><td>${esc(g.grupo)}</td><td>${esc(g.campanha)}</td><td class="num">${int(g.skus)}</td>${cels(g)}</tr>`).join("")
+    : `<tr><td colspan="13">Sem grupos com gasto no período.</td></tr>`);
+  renderAdsSkus(); adsGrafico();
+}
+
+function renderAdsSkus() {
+  const S = ADS.dados?.skus || [];
+  const atual = ADS.filtro, busca = ADS.busca;
+  ADS.busca = "";
+  const contagem = Object.fromEntries(Object.keys(ADS_FILTROS).map((k) => { ADS.filtro = k; return [k, adsFiltrar(S).length]; }));
+  ADS.filtro = atual; ADS.busca = busca;
+  $("ads-filtro").innerHTML = Object.entries(ADS_FILTROS).map(([k, v]) =>
+    `<button class="chip${ADS.filtro === k ? " ativo" : ""}" data-k="${k}">${v} <small>${int(contagem[k])}</small></button>`).join("");
+  $("ads-filtro").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { ADS.filtro = b.dataset.k; renderAdsSkus(); }));
+  const L = adsFiltrar(S);
+  $("ads-sku-tit").textContent = `Anúncios (por SKU) · ${int(L.length)} de ${int(S.length)}`;
+  $("t-ads-sku").innerHTML = `<tr><th>Anúncio</th><th class="num">Investimento</th><th class="num">Vendas ads</th><th class="num">ACoS<small>máximo</small></th><th class="num">ROAS</th>
+      <th class="num">Cliques</th><th class="num">CPC</th><th class="num">Conversão</th><th class="num">Pedidos</th><th class="num">Lucro est.</th><th class="num">TACoS<small>do SKU</small></th></tr>` +
+    (L.length ? L.map((s) => `<tr><td class="prod">${esc(s.nome || s.sku)}<small>${esc(s.sku)} · <a class="mini-link" href="https://www.amazon.com.br/dp/${encodeURIComponent(s.asin || "")}" target="_blank" rel="noopener">${esc(s.asin || "")} ↗</a> · ${esc(s.campanhas || "")}</small></td>
+      <td class="num">${brl(s.gasto)}</td><td class="num">${brl(s.vendas)}</td>
+      <td class="num">${adsAcos(s.acos, s.mc)}<small>${s.mc != null ? pctFmt(s.mc) : "sem margem"}</small></td>
+      <td class="num">${s.roas != null ? String(s.roas).replace(".", ",") : "—"}</td>
+      <td class="num">${int(s.cliques)}<small>CTR ${pctFmt(s.ctr)}</small></td><td class="num">${s.cpc != null ? brl(s.cpc) : "—"}</td>
+      <td class="num">${pctFmt(s.conv)}</td><td class="num">${int(s.pedidos)}</td><td class="num">${adsLucro(s.lucro)}</td>
+      <td class="num">${pctFmt(s.tacos)}<small>${s.fat_total != null ? brl(s.fat_total) + " vend." : ""}</small></td></tr>`).join("")
+    : `<tr><td colspan="11">Nenhum anúncio neste filtro.</td></tr>`);
+}
+$("ads-busca").addEventListener("input", (e) => { ADS.busca = e.target.value; renderAdsSkus(); });
+
+function adsGrafico() {
+  const S = ADS.dados?.serie || [];
+  if ($("aba-canal").classList.contains("hidden") || cnSub() !== "ads") return;
+  graficos.ads?.destroy();
+  graficos.ads = new Chart($("g-ads"), {
+    data: { labels: S.map((x) => x.dia.slice(8, 10) + "/" + x.dia.slice(5, 7)), datasets: [
+      { type: "bar", label: "Investimento", data: S.map((x) => Number(x.gasto)), backgroundColor: "#f59e0b", borderRadius: 3, yAxisID: "y1", order: 2 },
+      { type: "line", label: "Vendas pelos anúncios", data: S.map((x) => Number(x.vendas)), borderColor: "#38bdf8", backgroundColor: "#38bdf8", tension: 0.25, yAxisID: "y", order: 1 },
+      { type: "line", label: "Faturamento Amazon (total)", data: S.map((x) => Number(x.fat_amazon)), borderColor: "#a78bfa", backgroundColor: "#a78bfa", borderDash: [5, 4], tension: 0.25, yAxisID: "y", order: 1 },
+    ] },
+    options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+      plugins: { legend: { position: "bottom", labels: { boxWidth: 10, boxHeight: 10 } },
+        tooltip: { callbacks: {
+          label: (c) => ` ${c.dataset.label}: ${brl(c.raw)}`,
+          afterBody: (it) => { const x = S[it[0].dataIndex]; return Number(x.vendas) ? `ACoS ${pctFmt(x.gasto / x.vendas)} · ${int(x.cliques)} cliques · ${int(x.pedidos)} pedidos` : `${int(x.cliques)} cliques`; } } } },
+      scales: { x: { grid: { display: false } },
+        y: { beginAtZero: true, position: "left", ticks: { callback: (v) => "R$ " + Number(v).toLocaleString("pt-BR") }, title: { display: true, text: "vendas" } },
+        y1: { beginAtZero: true, position: "right", grid: { display: false }, ticks: { callback: (v) => "R$ " + Number(v).toLocaleString("pt-BR") }, title: { display: true, text: "investimento" } } } },
+  });
+}
+
+$("ads-csv").addEventListener("click", () => {
+  const d = ADS.dados; if (!d) return;
+  const f = (v) => (v == null ? "" : String(Math.round(Number(v) * 10000) / 10000).replace(".", ","));
+  const linhas = [["SKU", "ASIN", "Produto", "Campanhas", "Investimento", "Vendas ads", "ACoS", "ACoS maximo (margem antes de Ads)", "ROAS", "Impressoes", "Cliques", "CTR", "CPC", "Conversao", "Pedidos", "Unidades", "Lucro estimado", "Faturamento total do SKU", "TACoS do SKU"].join(";")]
+    .concat((d.skus || []).map((s) => [s.sku, s.asin, (s.nome || "").replace(/;/g, ","), (s.campanhas || "").replace(/;/g, ","), f(s.gasto), f(s.vendas), f(s.acos), f(s.mc), f(s.roas),
+      s.impressoes, s.cliques, f(s.ctr), f(s.cpc), f(s.conv), s.pedidos, s.unidades, f(s.lucro), f(s.fat_total), f(s.tacos)].join(";")));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["﻿" + linhas.join("\n")], { type: "text/csv;charset=utf-8" }));
+  a.download = `amazon_ads_${d.periodo.de}_${d.periodo.ate}.csv`; a.click();
+});
 
 const seloCob = (c, venda) => (c == null ? (Number(venda) > 0 ? "—" : '<span class="selo n">sem vendas</span>')
   : `<span class="selo ${c <= 15 ? "r" : c <= 45 ? "a" : "v"}">${int(c)} dias</span>`);

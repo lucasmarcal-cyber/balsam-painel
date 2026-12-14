@@ -392,6 +392,35 @@
       <div class="abc" id="abc-canal"></div>
     </section>
 
+    <section class="cn-sec hidden" data-sec="ads">
+      <div class="card">
+        <div class="linha-titulo">
+          <h2>Publicidade na Amazon · Sponsored Products</h2>
+          <div class="acoes"><span class="nota" id="ads-atual"></span><button id="ads-csv" class="sec">CSV por anúncio</button></div>
+        </div>
+        <p class="nota">Segue o período da barra do topo. <b>Vendas pelos anúncios</b> = vendas que a Amazon atribui ao anúncio até 7 dias depois do clique (por isso os últimos 7 dias ainda podem subir). <b>ACoS</b> = investimento ÷ vendas dos anúncios. <b>TACoS</b> = investimento ÷ todo o faturamento da Amazon no período. <b>ACoS máximo</b> = margem do produto antes da publicidade (últimos 90 dias): acima dele o anúncio dá prejuízo. <b>Lucro do anúncio</b> = vendas dos anúncios × essa margem − investimento (estimativa).</p>
+      </div>
+      <div class="kpis kpis-5" id="ads-kpis"></div>
+      <div class="kpis kpis-5" id="ads-kpis2"></div>
+      <div class="grid-2 cn-grid">
+        <div class="card"><h2>Investimento e vendas por dia</h2><div class="grafico"><canvas id="g-ads"></canvas></div></div>
+        <div class="card"><h2>O que fazer</h2><p class="nota">Pelos números do período. Ajuste no Amazon Ads (Campaign Manager).</p><div id="ads-acoes" class="acoes-lista"></div></div>
+      </div>
+      <div class="card">
+        <h2>Campanhas</h2>
+        <div class="rolagem"><table class="tabela" id="t-ads-camp"></table></div>
+      </div>
+      <div class="card">
+        <div class="linha-titulo"><h2 id="ads-sku-tit">Anúncios (por SKU)</h2>
+          <div class="acoes"><div class="chips" id="ads-filtro"></div><input id="ads-busca" placeholder="Buscar SKU, ASIN ou produto…"></div></div>
+        <div class="rolagem alta"><table class="tabela" id="t-ads-sku"></table></div>
+      </div>
+      <div class="card">
+        <h2>Grupos de anúncios</h2>
+        <div class="rolagem baixa"><table class="tabela" id="t-ads-grupo"></table></div>
+      </div>
+    </section>
+
     <section class="cn-sec hidden" data-sec="acoes">
       <div class="card"><h2>Ações do dia</h2><p class="nota">O que precisa de você hoje neste canal, do mais urgente para o menos urgente.</p><div id="cn-acoes" class="acoes-lista"></div></div>
     </section>
