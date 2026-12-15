@@ -214,7 +214,7 @@
       <div class="card kpi"><span class="rot">Ponto de equilíbrio</span><b id="d-pe">—</b><small id="d-pe-s"></small></div>
     </div>
     <div class="card">
-      <p class="nota">Competência: cada venda entra no mês do pedido. Custos dos canais (Ads, Full, DIFAL retido) vêm da fatura do mês — cadastre em <b>Lançamentos</b>. Clique no nome de uma linha agrupada para abrir o detalhe.</p>
+      <p class="nota">Competência: cada venda entra no mês do pedido. Ads do Mercado Livre, da Amazon e da Shopee entram sozinhos; os do TikTok são lançados em <b>Lançamentos</b>. Full e DIFAL retido vêm da fatura do canal. Clique no nome de uma linha agrupada para abrir o detalhe.</p>
       <div class="legenda-dre"><span class="lg rec">Receitas</span><span class="lg sai">Saídas</span><span class="lg res">Resultados</span></div>
       <div class="rolagem alta"><table class="tabela dre" id="t-dre"></table></div>
     </div>
@@ -653,6 +653,16 @@
         <div class="acoes so-admin"><button id="ft-add" class="sec">+ Próximo mês</button></div></div>
       <p class="nota">Custos que o ML cobra à parte (não aparecem pedido a pedido). Set–nov vieram do Hub. Até a integração com o ML, lance os meses novos aqui, olhando a fatura em Faturamento → Tarifas e faturas.</p>
       <div class="rolagem"><table class="tabela editavel" id="t-fatura"></table></div>
+    </div>
+    <div class="card">
+      <h2>Ads do TikTok por mês</h2>
+      <p class="nota">Os Ads do Mercado Livre, da Amazon e da Shopee entram sozinhos na DRE. O TikTok ainda não tem integração: lance aqui o total gasto no mês (TikTok Ads Manager → custo total). Salvar o mesmo mês de novo substitui o valor.</p>
+      <div class="form-linha so-admin">
+        <input type="month" id="tt-mes" aria-label="Mês">
+        <input id="tt-val" placeholder="Gasto no mês" inputmode="decimal" aria-label="Gasto no mês">
+        <button id="tt-add">Salvar</button>
+      </div>
+      <div class="rolagem"><table class="tabela" id="t-ads-tt"></table></div>
     </div>
   </main>
 

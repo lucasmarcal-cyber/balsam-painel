@@ -2465,7 +2465,9 @@ function calcMes(x) {
   o.pe = pontoEq(o.desp, o.mc_pct, o.regime);
   return o;
 }
-const CAMPOS_SOMA = ["receita","cancelamentos","icms_sp","difal","pis","cofins","cbs","ibs","ipi_deb","cmv","tarifa_cheia","rebate","frete","cupom","margem","ads_prod","ads_seg","full_arm","full_col","full_inc","difal_ret","devol","tar_av","fixas","desp_mes","ir","lair","itens","pend_canal","sem_custo"];
+const CAMPOS_SOMA = ["receita","cancelamentos","icms_sp","difal","pis","cofins","cbs","ibs","ipi_deb","cmv","tarifa_cheia","rebate","frete","cupom","margem","ads_prod","ads_seg","full_arm","full_col","full_inc","difal_ret","devol","tar_av","fixas","desp_mes","ir","lair","itens","pend_canal","sem_custo","ads_ml","ads_amz","ads_shp","ads_tt"];
+// Ads por canal (vem de fatura_canal): detalhe da linha de Publicidade na visão da empresa toda
+const ADS_CANAIS = [["Mercado Livre", "ads_ml"], ["Amazon", "ads_amz"], ["Shopee", "ads_shp"], ["TikTok Shop", "ads_tt"]];
 function somar(lista) {
   const t = {}; CAMPOS_SOMA.forEach((k) => (t[k] = lista.reduce((s, o) => s + N(o[k]), 0)));
   return derivar(t);
@@ -2491,6 +2493,7 @@ const LINHAS_DRE = [
   { rot: "= Lucro líquido", k: "ll", tipo: "fim", cat: "res" },
 ];
 let DRE_CANAL = ""; // "" = empresa toda (padrão)
+const filhosDre = (L) => (L.k === "ads" && !DRE_CANAL ? ADS_CANAIS : L.filhos);
 const CANAIS_COM_FATURA = ["", "Mercado Livre", "Amazon"];
 
 function dreInit() {
@@ -2574,9 +2577,10 @@ async function carregarDre() {
   if ($("dre-de").value > $("dre-ate").value) $("dre-ate").value = $("dre-de").value;
   $("t-dre").innerHTML = `<tr><td>Carregando…</td></tr>`;
   const pDe = $("dre-de").value + "-01", pAte = $("dre-ate").value + "-01";
-  const [res, can] = await Promise.all([
+  const [res, can, fatc] = await Promise.all([
     sb.rpc("dre", { p_de: pDe, p_ate: pAte, p_canal: DRE_CANAL || null }),
     sb.rpc("dre_canais", { p_de: pDe, p_ate: pAte }),
+    sb.from("fatura_canal").select("mes,canal,product_ads,ads_seguidores").gte("mes", pDe).lte("mes", pAte),
   ]);
   const { data, error } = res;
   renderCanaisDre(can.data || []);
@@ -2585,6 +2589,14 @@ async function carregarDre() {
     return ($("t-dre").innerHTML = `<tr><td>Erro: ${esc(error.message)}</td></tr>`);
   }
   DRE = (data || []).map(calcMes);
+  DRE.forEach((o) => {
+    o.sem_ads = {};
+    ADS_CANAIS.forEach(([c, k]) => {
+      const f = (fatc.data || []).find((x) => x.canal === c && x.mes === o.mes);
+      o[k] = f ? N(f.product_ads) + N(f.ads_seguidores) : 0;
+      o.sem_ads[k] = !fatc.error && !f;
+    });
+  });
   DRE_TOT = somar(DRE);
   renderDre(); simInit(); graficoPe();
 }
@@ -2603,6 +2615,7 @@ function renderCanaisDre(lista) {
 
 function celula(o, k, neg, linha) {
   const v = N(o[k]);
+  if (o.mes && o.sem_ads?.[k]) return `<td class="num estim">sem lançamento</td>`;
   if (linha?.pend && o.itens > 0 && o.pend_canal >= o.itens && !v) return `<td class="num estim">pendente</td>`;
   if (linha?.fat && o.mes && !o.fatura_atualizada && CANAIS_COM_FATURA.includes(DRE_CANAL)) return `<td class="num estim">sem fatura</td>`;
   const txt = neg ? (v ? brl(-v) : "—") : brl(v);
@@ -2619,7 +2632,7 @@ function renderDre() {
     const cls = (L.filhos ? "grupo" + (aberto ? " aberto" : "") : L.tipo || "") + " cat-" + L.cat;
     const rot = L.rateio && DRE_CANAL ? `${L.rot} <span class="rateio" title="Parte do canal, proporcional ao faturamento dele no mês">rateio</span>` : L.rot;
     h += `<tr class="${cls}" data-i="${i}"><td>${rot}</td>${DRE.map((o) => celula(o, L.k, L.neg, L)).join("")}${celula(T, L.k, L.neg)}<td class="num pc">${T.rec_liq ? pct1(N(T[L.k]) / T.rec_liq) : "—"}</td></tr>`;
-    (L.filhos || []).forEach(([rot, k, positivo]) => {
+    (filhosDre(L) || []).forEach(([rot, k, positivo]) => {
       h += `<tr class="det cat-${L.cat}${aberto ? "" : " hidden"}"><td>${rot}</td>${DRE.map((o) => celula(o, k, !positivo, L)).join("")}${celula(T, k, !positivo)}<td class="num pc">${T.rec_liq ? pct1(N(T[k]) / T.rec_liq) : "—"}</td></tr>`;
     });
   });
@@ -2650,6 +2663,8 @@ function renderDre() {
   if (T.pend_canal) av.push(`⚠️ ${int(T.pend_canal)} itens ainda sem tarifa, frete e cupom do canal (canais sem integração, ou vendas da Amazon aguardando liquidação). Nesses itens, margem e lucro aparecem <b>acima do real</b>.`);
   const semFat = CANAIS_COM_FATURA.includes(DRE_CANAL) ? DRE.filter((o) => !o.fatura_atualizada).map((o) => mesRot(o.mes)) : [];
   if (semFat.length) av.push(`Sem fatura do canal em <b>${semFat.join(", ")}</b> (Ads, Full, DIFAL retido) — o do ML se lança em <b>Lançamentos</b>; o da Amazon entra sozinho.`);
+  const semTt = !DRE_CANAL || DRE_CANAL === "TikTok Shop" ? DRE.filter((o) => o.sem_ads?.ads_tt).map((o) => mesRot(o.mes)) : [];
+  if (semTt.length) av.push(`Ads do <b>TikTok</b> sem lançamento em <b>${semTt.join(", ")}</b>: o lucro está sem esse gasto. Lance em <b>Lançamentos → Ads do TikTok por mês</b>.`);
   if (T.sem_custo) av.push(`${int(T.sem_custo)} itens vendidos sem custo cadastrado entram com custo zero — cadastre em <b>Produto → Cadastro</b>.`);
   if (!T.desp) av.push("Nenhuma despesa fixa lançada: o lucro ainda não desconta aluguel, salários, contador etc.");
   $("dre-aviso").innerHTML = av.join("<br>"); $("dre-aviso").classList.toggle("hidden", !av.length);
@@ -2715,7 +2730,7 @@ $("dre-csv").addEventListener("click", () => {
   LINHAS_DRE.forEach((L) => {
     const sinal = L.neg ? -1 : 1;
     linhas.push([`"${L.rot}"`, ...DRE.map((o) => f(sinal * N(o[L.k]))), f(sinal * N(DRE_TOT[L.k]))].join(";"));
-    (L.filhos || []).forEach(([rot, k, pos]) => {
+    (filhosDre(L) || []).forEach(([rot, k, pos]) => {
       const s = pos ? 1 : -1;
       linhas.push([`"   ${rot}"`, ...DRE.map((o) => f(s * N(o[k]))), f(s * N(DRE_TOT[k]))].join(";"));
     });
@@ -2738,14 +2753,15 @@ async function carregarLanc() {
   }
   let qd = sb.from("despesas_mes").select("*").order("data", { ascending: false }).order("id", { ascending: false });
   if ($("dm-filtro").value) qd = qd.gte("data", $("dm-filtro").value + "-01").lte("data", fimMes($("dm-filtro").value));
-  const [f, d, ft] = await Promise.all([
+  const [f, d, ft, tt] = await Promise.all([
     sb.from("despesas_fixas").select("*").order("mes_inicio", { ascending: false }).order("id"),
     qd, sb.from("fatura_canal").select("*").eq("canal", "Mercado Livre").order("mes", { ascending: false }),
+    sb.from("fatura_canal").select("mes,product_ads").eq("canal", "TikTok Shop").order("mes", { ascending: false }),
   ]);
-  const e = f.error || d.error || ft.error;
+  const e = f.error || d.error || ft.error || tt.error;
   if (e) return msgLanc("Erro ao carregar: " + esc(e.message));
   FIXAS = f.data; DESP = d.data; FATURA = ft.data;
-  renderFixas(); renderDesp(); renderFatura();
+  renderFixas(); renderDesp(); renderFatura(); renderAdsTt(tt.data);
 }
 
 function renderFixas() {
@@ -2846,6 +2862,33 @@ $("dm-add").addEventListener("click", async () => {
   $("dm-filtro").value = data.slice(0, 7);
   if (editando) { msgLanc(`✔ "${esc(descricao)}" alterada: ${brl(valor)} em ${new Date(data + "T12:00").toLocaleDateString("pt-BR")}.`, true); return carregarLanc(); }
   msgLanc(`✔ "${esc(descricao)}" lançada: ${brl(valor)} em ${new Date(data + "T12:00").toLocaleDateString("pt-BR")}.`, true); carregarLanc();
+});
+
+// Ads do TikTok: lançado à mão até a integração (um valor por mês, gravado em fatura_canal)
+function renderAdsTt(lista) {
+  if (!$("tt-mes").value) $("tt-mes").value = iso(new Date()).slice(0, 7);
+  $("t-ads-tt").innerHTML = `<tr><th>Mês</th><th class="num">Gasto com Ads</th><th class="so-admin"></th></tr>` +
+    (lista.length ? lista.map((x) => `<tr><td>${mesRot(x.mes)}</td><td class="num">${brl(x.product_ads)}</td>
+      <td class="so-admin" style="white-space:nowrap"><button class="sec mini" data-edt="${x.mes}" data-v="${x.product_ads}">Editar</button> <button class="sec mini perigo" data-delt="${x.mes}">Excluir</button></td></tr>`).join("")
+      : `<tr><td colspan="3">Nenhum mês lançado ainda.</td></tr>`);
+  $("t-ads-tt").querySelectorAll("[data-edt]").forEach((b) => b.addEventListener("click", () => {
+    $("tt-mes").value = b.dataset.edt.slice(0, 7); $("tt-val").value = valBR(b.dataset.v); $("tt-val").focus();
+  }));
+  $("t-ads-tt").querySelectorAll("[data-delt]").forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm(`Excluir o Ads do TikTok de ${mesRot(b.dataset.delt)}?`)) return;
+    const { error } = await sb.from("fatura_canal").delete().eq("canal", "TikTok Shop").eq("mes", b.dataset.delt);
+    if (error) return msgLanc("Erro ao excluir: " + esc(error.message));
+    msgLanc("✔ Excluído.", true); carregarLanc();
+  }));
+}
+$("tt-add").addEventListener("click", async () => {
+  const mes = $("tt-mes").value, v = parseBR($("tt-val").value);
+  if (!mes) return msgLanc("Informe o mês do Ads do TikTok.");
+  if (v == null || isNaN(v) || v < 0) return msgLanc("Informe o valor gasto com Ads (ex.: 1.250,00; use 0 se não anunciou).");
+  const { error } = await sb.from("fatura_canal").upsert({ mes: mes + "-01", canal: "TikTok Shop", product_ads: v, origem: "manual", atualizado_em: new Date().toISOString() }, { onConflict: "mes,canal" });
+  if (error) return msgLanc("Erro ao salvar: " + esc(error.message));
+  $("tt-val").value = "";
+  msgLanc(`✔ Ads do TikTok de ${mesRot(mes + "-01")}: ${brl(v)}. A DRE já usa esse valor.`, true); carregarLanc();
 });
 
 function renderFatura() {
