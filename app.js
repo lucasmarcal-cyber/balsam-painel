@@ -974,7 +974,7 @@ $("ads-csv").addEventListener("click", () => {
 const NF = { dados: null, status: "pendentes", tipo: "", busca: "" };
 const NF_ST = {
   cancelar_nf: ["Cancelar a NF (dentro das 24 h)", "r"], emitir_entrada: ["Emitir NF de entrada", "r"],
-  aguardando_retorno: ["Não entregue · aguardando voltar", "a"], sem_nota: ["NF ainda não lida", "n"],
+  aguardando_retorno: ["Não entregue · aguardando voltar", "a"], sem_nota: ["NF fora do alcance do Tiny (set/26) · conferir no Tiny", "n"],
   ml_auto: ["ML fez a NF de devolução (provável)", "v"], nf_cancelada: ["NF cancelada", "v"], nf_entrada: ["NF de entrada emitida", "v"], manual: ["Marcado como resolvido", "v"],
 };
 const NF_PEND = ["cancelar_nf", "emitir_entrada", "aguardando_retorno", "sem_nota"];
@@ -1010,7 +1010,7 @@ function renderNf() {
     + kpi("Já resolvidos", int(L.filter((x) => !NF_PEND.includes(x.status)).length), "NF cancelada, NF de entrada, ML ou marcado");
   const fonte = d.notas_lidas_ate ? `Notas fiscais do Tiny lidas de ${dataBr(d.notas_lidas_desde + "T12:00")} até ${dataBr(d.notas_lidas_ate + "T12:00")}.`
     : "As notas fiscais do Tiny ainda estão sendo carregadas: enquanto isso a situação da NF aparece como “NF ainda não lida”.";
-  $("nf-fonte").textContent = fonte + " A NF de entrada é procurada nas notas de entrada do Tiny (mesmo pedido, chave ou número da NF citado, ou mesmo cliente e valor).";
+  $("nf-fonte").textContent = fonte + " A NF de entrada (inclusive a de devolução emitida pelo ML) é procurada nas notas de entrada do Tiny pela chave da NF de venda ou pelo nº do pedido citados na observação. A API do Tiny só alcança notas dos últimos ~75 dias: as de setembro/2026 não vêm (conferir no próprio Tiny).";
   // filtros
   const cSt = { pendentes: pend.length, "": L.length };
   Object.keys(NF_ST).forEach((k) => (cSt[k] = L.filter((x) => x.status === k).length));
@@ -1255,8 +1255,7 @@ function pcAcrMedia(canal, preco) {
   const fx = PC_FAIXA(Number(preco) || 0), b = a.faixas?.[fx];
   const usa = b && b.pedidos >= 30 ? b : a.total;
   if (!usa || !usa.pedidos) return null;
-  // Shopee (regra da NF-e 2027): descontos pagos pela Shopee (cupom, Pix, rebate) reduzem a nota, até o limite da comissão + taxa de serviço
-  return { pct: (Number(usa.frete_pct) || 0) + (Number(usa.juros_pct) || 0) - (Number(usa.desc_pct) || 0), frete: Number(usa.frete_pct) || 0, juros: Number(usa.juros_pct) || 0, desc: Number(usa.desc_pct) || 0,
+  return { pct: (Number(usa.frete_pct) || 0) + (Number(usa.juros_pct) || 0), frete: Number(usa.frete_pct) || 0, juros: Number(usa.juros_pct) || 0,
            rot: usa === b ? PC_FAIXA_ROT[fx] : "todas as faixas", pedidos: usa.pedidos };
 }
 const UFS = ["AC","AL","AM","AP","BA","CE","DF","ES","GO","MA","MG","MS","MT","PA","PB","PE","PI","PR","RJ","RN","RO","RR","RS","SC","SE","SP","TO"];
@@ -1449,7 +1448,7 @@ function pcCalcular() {
     + lin("&nbsp;&nbsp;CBS + IBS", (c) => c.cbs + c.ibs, true, true)
     + cred("&nbsp;&nbsp;Crédito de CBS da compra", "cred_cbs")
     + (s.origem === "IMPORTADO" ? lin(`&nbsp;&nbsp;IPI na venda (${pcFmtP(H.aliqIpi)}%)`, "ipi_deb", true, true) + cred("&nbsp;&nbsp;Crédito de IPI da compra", "ipi_cred") : "")
-    + `<tr class="sub"><td>&nbsp;&nbsp;Imposto sobre frete/juros do comprador${cn === "Shopee" ? " menos descontos da Shopee" : ""} (nota 2027${N && N.acr_pct ? ": " + pcFmtP(N.acr_pct) + "% do preço" : ""})</td><td class="num">—</td><td class="num">${temPreco && N && N.nota27 ? (N.nota27 > 0 ? "− " + brl(N.nota27) : "+ " + brl(-N.nota27)) : "—"}</td></tr>`
+    + `<tr class="sub"><td>&nbsp;&nbsp;Imposto sobre frete/juros do comprador (nota 2027${N && N.acr_pct ? ": " + pcFmtP(N.acr_pct) + "% do preço" : ""})</td><td class="num">—</td><td class="num">${temPreco && N && N.nota27 ? "− " + brl(N.nota27) : "—"}</td></tr>`
     + lin("Comissão e tarifas do canal", "comissao")
     + lin("Frete", "frete") + lin("Ads", "ads") + lin("Outros custos", "outros")
     + `<tr class="total"><td><b>Margem de contribuição</b></td><td class="num"><b class="${pcCls(H.mc)}">${temPreco ? brl(H.margem) + " · " + pctFmt(H.mc) : "—"}</b></td><td class="num"><b class="${pcCls(N?.mc)}">${temPreco && N ? brl(N.margem) + " · " + pctFmt(N.mc) : "—"}</b></td></tr>`;
@@ -2067,7 +2066,7 @@ async function carregarVa() {
 }
 
 function vaSoma(arr) {
-  const o = { pedidos: 0, preco: 0, ped_frete: 0, frete: 0, ped_juros: 0, juros: 0, descp: 0, frete_gratis: 0, imp_extra: 0 };
+  const o = { pedidos: 0, preco: 0, ped_frete: 0, frete: 0, ped_juros: 0, juros: 0, frete_gratis: 0, imp_extra: 0 };
   arr.forEach((x) => Object.keys(o).forEach((k) => (o[k] += Number(x[k]) || 0)));
   return o;
 }
@@ -2093,8 +2092,7 @@ function renderVa() {
   $("va-kpis").innerHTML =
       kpi("Frete por fora", pctFmt(T.frete / F), `${brl(T.frete)} · em ${pctFmt(T.ped_frete / P)} dos pedidos (${int(T.ped_frete)})`)
     + kpi("Juros / taxa do parcelamento", pctFmt(T.juros / F), `${brl(T.juros)} · em ${pctFmt(T.ped_juros / P)} dos pedidos (${int(T.ped_juros)})`)
-    + (T.descp ? kpi("Descontos da plataforma (saem da nota)", pctFmt(-T.descp / F), `− ${brl(T.descp)} · cupom, Pix e rebate pagos pela Shopee, até a comissão + taxa`) : "")
-    + kpi("Total a mais na nota 2027", pctFmt((T.frete + T.juros - T.descp) / F), `${brl(T.frete + T.juros - T.descp)} sobre ${brl(T.preco)} de faturamento`)
+    + kpi("Total a mais na nota 2027", pctFmt((T.frete + T.juros) / F), `${brl(T.frete + T.juros)} sobre ${brl(T.preco)} de faturamento`)
     + kpi("Imposto 2027 sobre isso", pctFmt(T.imp_extra / F), `${brl(T.imp_extra)} · na alíquota efetiva de cada pedido`, "destaque")
     + kpi("Frete grátis (já no preço)", pctFmt(T.frete_gratis / F), `${brl(T.frete_gratis)} pago por você · só referência`);
   // série por período (soma dos canais filtrados)
@@ -2114,23 +2112,23 @@ function renderVa() {
         tooltip: { callbacks: { label: (c) => ` ${c.dataset.label}: ${c.raw == null ? "—" : c.raw.toFixed(2).replace(".", ",") + "%"}` } } },
       scales: { x: { grid: { display: false } }, y: { beginAtZero: true, ticks: { callback: (v) => Number(v).toLocaleString("pt-BR") + "%" } } } },
   });
-  const cab = (prim) => `<tr><th>${prim}</th><th class="num">Pedidos</th><th class="num">Faturamento</th><th class="num">Frete por fora</th><th class="num">Juros / taxa</th><th class="num">Desc. plataforma</th><th class="num">Total a mais</th><th class="num">Imposto 2027</th><th class="num">Frete grátis (no preço)</th></tr>`;
+  const cab = (prim) => `<tr><th>${prim}</th><th class="num">Pedidos</th><th class="num">Faturamento</th><th class="num">Frete por fora</th><th class="num">Juros / taxa</th><th class="num">Total a mais</th><th class="num">Imposto 2027</th><th class="num">Frete grátis (no preço)</th></tr>`;
   const cel = (v, base, ped, n) => `<td class="num">${brl(v)}<small>${base ? pctFmt(v / base) : "—"}${ped != null ? ` · ${pctFmt(n / (ped || 1))} ped.` : ""}</small></td>`;
   const lin = (rot, l, tot) => `<tr${tot ? ' class="total"' : ""}><td>${tot ? "<b>" + rot + "</b>" : rot}</td><td class="num">${int(l.pedidos)}</td><td class="num">${brl(l.preco)}</td>
-    ${cel(l.frete, l.preco, l.pedidos, l.ped_frete)}${cel(l.juros, l.preco, l.pedidos, l.ped_juros)}${cel(-l.descp, l.preco)}${cel(l.frete + l.juros - l.descp, l.preco)}${cel(l.imp_extra, l.preco)}${cel(l.frete_gratis, l.preco)}</tr>`;
+    ${cel(l.frete, l.preco, l.pedidos, l.ped_frete)}${cel(l.juros, l.preco, l.pedidos, l.ped_juros)}${cel(l.frete + l.juros, l.preco)}${cel(l.imp_extra, l.preco)}${cel(l.frete_gratis, l.preco)}</tr>`;
   $("t-va").innerHTML = cab(VA.ag === "mes" ? "Mês" : VA.ag === "semana" ? "Semana" : "Dia") + lin("TOTAL", T, true) + linhas.slice().reverse().map((l) => lin(vaRotPer(l.periodo), l)).join("");
   // faixas de preço
   const FX = (d.faixas || []).filter((x) => !VA.canal || x.canal === VA.canal);
   const fx = [1, 2, 3, 4, 5].map((k) => ({ k, ...vaSoma(FX.filter((x) => Number(x.faixa) === k)) })).filter((x) => x.pedidos);
   $("t-va-faixa").innerHTML = cab("Preço do pedido") + fx.map((l) => lin(VA_FAIXAS[l.k], l)).join("");
-  $("va-rodape").innerHTML = `${new Date(d.de + "T12:00").toLocaleDateString("pt-BR")} a ${new Date(d.ate + "T12:00").toLocaleDateString("pt-BR")} · dados desde 01/09/2026 (antes disso o histórico ainda não existe). <b>Mercado Livre</b>: frete e juros lidos dos pagamentos do pedido (o que o comprador pagou de fato; frete subsidiado pelo ML não conta). <b>Shopee</b>: frete e taxa do comprador pelo repasse; pela regra da Shopee para a NF-e de 2027, os descontos pagos pela Shopee (cupom, Pix e rebate) saem da nota, até o valor da comissão + taxa de serviço (moedas e promoção do cartão não saem). <b>Amazon</b>: frete = o que o comprador pagou além do preço dos itens. <b>TikTok</b>: ainda sem integração. Abaixo de R$ 79 no ML o comprador costuma pagar frete por fora; acima, o frete é grátis e só sobram os juros.`;
+  $("va-rodape").innerHTML = `${new Date(d.de + "T12:00").toLocaleDateString("pt-BR")} a ${new Date(d.ate + "T12:00").toLocaleDateString("pt-BR")} · dados desde 01/09/2026 (antes disso o histórico ainda não existe). <b>Mercado Livre</b>: frete e juros lidos dos pagamentos do pedido (o que o comprador pagou de fato; frete subsidiado pelo ML não conta). <b>Shopee</b>: frete e taxa do comprador pelo repasse. <b>Amazon</b>: frete = o que o comprador pagou além do preço dos itens. <b>TikTok</b>: ainda sem integração. Abaixo de R$ 79 no ML o comprador costuma pagar frete por fora; acima, o frete é grátis e só sobram os juros.`;
 }
 $("va-csv").addEventListener("click", () => {
   const d = VA.dados; if (!d) return;
   const f = (v) => (v == null ? "" : String(Math.round(Number(v) * 10000) / 10000).replace(".", ","));
   const L = (d.serie || []).filter((x) => !VA.canal || x.canal === VA.canal);
-  const linhas = [["Periodo", "Canal", "Pedidos", "Faturamento", "Pedidos com frete por fora", "Frete por fora", "% frete", "Pedidos com juros", "Juros/taxa", "% juros", "Desconto plataforma", "Imposto 2027", "% imposto", "Frete gratis (no preco)", "% frete gratis"].join(";")]
-    .concat(L.map((x) => [x.periodo, x.canal, x.pedidos, f(x.preco), x.ped_frete, f(x.frete), f(x.frete / (x.preco || 1)), x.ped_juros, f(x.juros), f(x.juros / (x.preco || 1)), f(x.descp), f(x.imp_extra), f(x.imp_extra / (x.preco || 1)), f(x.frete_gratis), f(x.frete_gratis / (x.preco || 1))].join(";")));
+  const linhas = [["Periodo", "Canal", "Pedidos", "Faturamento", "Pedidos com frete por fora", "Frete por fora", "% frete", "Pedidos com juros", "Juros/taxa", "% juros", "Imposto 2027", "% imposto", "Frete gratis (no preco)", "% frete gratis"].join(";")]
+    .concat(L.map((x) => [x.periodo, x.canal, x.pedidos, f(x.preco), x.ped_frete, f(x.frete), f(x.frete / (x.preco || 1)), x.ped_juros, f(x.juros), f(x.juros / (x.preco || 1)), f(x.imp_extra), f(x.imp_extra / (x.preco || 1)), f(x.frete_gratis), f(x.frete_gratis / (x.preco || 1))].join(";")));
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["\ufeff" + linhas.join("\n")], { type: "text/csv;charset=utf-8" }));
   a.download = `frete_juros_comprador_${d.de}_${d.ate}_${VA.ag}${VA.canal ? "_" + VA.canal.replace(/\s+/g, "_") : ""}.csv`; a.click();
