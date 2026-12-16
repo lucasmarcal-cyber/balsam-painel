@@ -1483,7 +1483,9 @@ function pcConta(s, f, canal, preco) {
   c.acr_pct = e27 ? (k.nota27_pct ?? pcAcrMedia(canal, Number(k.preco ?? s.preco) || P)?.pct ?? 0) : 0;
   c.nota27 = P * c.acr_pct * (aliqDest + f.pis + f.cofins + (1 - aliqDest) * (f.cbs + f.ibs) / (1 + f.cbs + f.ibs) + (imp ? aliqIpi : 0));
   c.impostos = c.icms - c.cred_icms + c.pis + c.cofins + c.cbs + c.ibs - c.cred_cbs + c.ipi_deb - c.ipi_cred + c.nota27;
-  c.margem = P - custo - c.impostos - c.comissao - c.frete - c.ads - c.outros;
+  // Lucro Real 2027: crédito de CBS/IBS sobre tarifas, frete e Ads (o valor cobrado já contém a CBS)
+  c.cred_canal = f.credito_cbs_custo ? (c.comissao + c.frete + c.ads) * (f.cbs + f.ibs) / (1 + f.cbs + f.ibs) : 0;
+  c.margem = P - custo - c.impostos - c.comissao - c.frete - c.ads - c.outros + c.cred_canal;
   c.mc = P > 0 ? c.margem / P : null;
   return c;
 }
@@ -1561,6 +1563,7 @@ function pcCalcular() {
     + `<tr class="sub"><td>&nbsp;&nbsp;Imposto sobre frete/juros do comprador${cn === "Shopee" ? " menos descontos da Shopee" : ""} (nota 2027${N && N.acr_pct ? ": " + pcFmtP(N.acr_pct) + "% do preço" : ""})</td><td class="num">—</td><td class="num">${temPreco && N && N.nota27 ? (N.nota27 > 0 ? "− " + brl(N.nota27) : "+ " + brl(-N.nota27)) : "—"}</td></tr>`
     + lin("Comissão e tarifas do canal", "comissao")
     + lin("Frete", "frete") + lin("Ads", "ads") + lin("Outros custos", "outros")
+    + cred("Crédito de CBS sobre tarifas, frete e Ads", "cred_canal")
     + `<tr class="total"><td><b>Margem de contribuição</b></td><td class="num"><b class="${pcCls(H.mc)}">${temPreco ? brl(H.margem) + " · " + pctFmt(H.mc) : "—"}</b></td><td class="num"><b class="${pcCls(N?.mc)}">${temPreco && N ? brl(N.margem) + " · " + pctFmt(N.mc) : "—"}</b></td></tr>`;
 }
 
@@ -2509,6 +2512,7 @@ function abrirConta(r) {
       ${lin("(+) Rebate", r.rebate == null ? '<span class="pend">pendente (API ML)</span>' : "+ " + brl(r.rebate))}
       ${lin("(−) Frete do vendedor", neg(r.frete_vendedor))}
       ${lin("(−) Cupom do vendedor", neg(r.cupom))}
+      ${Number(r.cred_canal) ? lin("(+) Crédito de CBS sobre tarifa e frete", "+ " + brl(r.cred_canal)) : ""}
       ${lin("= Margem de contribuição", `<span class="${classePct(n2(r.margem_pct))}">${brl(r.margem)} · ${pctFmt(n2(r.margem_pct))}</span>`, "tot")}
     </table>`;
   $("modal").classList.remove("hidden");
@@ -2518,7 +2522,7 @@ $("modal").addEventListener("click", (e) => { if (e.target.id === "modal") $("mo
 ["mf-busca", "mf-uf", "mf-neg"].forEach((id) => $(id).addEventListener(id === "mf-busca" ? "input" : "change", renderMargem));
 $("m-csv").addEventListener("click", () => {
   const sufixo = CANAL_MARGEM ? "_" + CANAL_MARGEM.normalize("NFD").replace(/[^\w]+/g, "-").toLowerCase() : "";
-  const cols = ["data_pedido","canal","logistica","numero_ecommerce","sku","descricao","uf","origem","regime","qtd","faturamento","custo","icms_venda","icms_sp","difal","cred_icms","pis","cofins","cbs","ibs","ipi_deb","ipi_cred","impostos_liq","tarifa","rebate","frete_vendedor","cupom","margem","margem_pct","sem_custo"];
+  const cols = ["data_pedido","canal","logistica","numero_ecommerce","sku","descricao","uf","origem","regime","qtd","faturamento","custo","icms_venda","icms_sp","difal","cred_icms","pis","cofins","cbs","ibs","ipi_deb","ipi_cred","impostos_liq","tarifa","rebate","frete_vendedor","cupom","cred_canal","margem","margem_pct","sem_custo"];
   const csv = [cols.join(";")].concat(filtrosMargem().map((r) => cols.map((k) => {
     let x = r[k] ?? ""; if (k !== "numero_ecommerce" && k !== "sku" && x !== "" && !isNaN(x)) x = String(x).replace(".", ",");
     return `"${String(x).replace(/"/g, '""')}"`; }).join(";"))).join("\n");
