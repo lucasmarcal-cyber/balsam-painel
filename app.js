@@ -30,7 +30,14 @@ Chart.defaults.color = "#8a96b8";
 Chart.defaults.font.family = "Inter";
 Chart.defaults.borderColor = "rgba(120,160,255,.08)";
 
+// cor fixa por canal (pedido do Lucas, 16/12); o ML fora do Full usa um amarelo mais claro para separar no gráfico
+const COR_CANAL = [
+  [/mercado livre/i, "#ffb800"], [/^ML[_ ]/i, "#ffe08a"], [/amazon/i, "#2f7bff"], [/shopee/i, "#ff3b3b"], [/tik ?tok/i, "#2ee6c8"],
+  [/sem canal|outros/i, "#8a96b8"],
+];
 function cor(canal) {
+  const fixa = COR_CANAL.find(([re]) => re.test(canal || ""));
+  if (fixa) return fixa[1];
   if (!corCanal[canal]) corCanal[canal] = CORES[Object.keys(corCanal).length % CORES.length];
   return corCanal[canal];
 }
