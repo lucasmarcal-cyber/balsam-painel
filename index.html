@@ -185,6 +185,10 @@
 
   <!-- DRE -->
   <main class="conteudo hidden" id="aba-dre">
+    <nav class="subabas pr-subabas" id="dre-vista" role="tablist">
+      <button type="button" data-v="atual" class="ativo">DRE</button>
+      <button type="button" data-v="real">Simulação Lucro Real 2027</button>
+    </nav>
     <div class="card barra-dre">
       <div class="linha-titulo">
         <h2>DRE gerencial mensal</h2>
@@ -217,8 +221,9 @@
         </div>
       </div>
       <div class="canais-filtro" id="dre-canais" role="tablist" aria-label="DRE por canal"></div>
-      <div class="aviso-fixo" id="dre-aviso"></div>
     </div>
+    <div class="dre-vista" id="dre-normal">
+    <div class="aviso-fixo" id="dre-aviso"></div>
     <div class="kpis">
       <div class="card kpi"><span class="rot">Receita líquida</span><b id="d-rec">—</b><small id="d-rec-s"></small></div>
       <div class="card kpi"><span class="rot">Margem de contribuição</span><b id="d-mc">—</b><small id="d-mc-s"></small></div>
@@ -247,6 +252,39 @@
           <label>Regime<select id="s-reg"><option value="PRESUMIDO">Lucro Presumido</option><option value="REAL">Lucro Real</option></select></label>
         </div>
         <table class="conta" id="s-res"></table>
+      </div>
+    </div>
+    </div>
+    <div class="dre-vista hidden" id="dre-real">
+      <div class="aviso-fixo" id="r-aviso"></div>
+      <div class="kpis" id="r-kpis"></div>
+      <div class="card">
+        <h2>Como seria no Lucro Real</h2>
+        <div class="rolagem"><table class="tabela dre" id="t-comp"></table></div>
+        <p class="nota">A última linha mostra os mesmos meses com as regras de 2027, mas ficando no Presumido: a CBS seria igual e só o IRPJ/CSLL mudaria.</p>
+      </div>
+      <div class="card">
+        <h2>DRE no Lucro Real (regras de 2027)</h2>
+        <p class="nota">Clique no nome de uma linha agrupada para abrir o detalhe.</p>
+        <div class="rolagem alta"><table class="tabela dre" id="t-real"></table></div>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <h2>Premissas</h2>
+          <p class="nota">Confirme com o contador e ajuste aqui para ver o efeito. As mudanças valem só nesta tela, até recarregar.</p>
+          <div class="sim">
+            <label>Compras que dão crédito de CBS (%)<input id="r-compra" inputmode="decimal" value="100"></label>
+            <label>Tarifas, frete, Ads e Full com crédito (%)<input id="r-canal" inputmode="decimal" value="100"></label>
+            <label>Despesas com nota que dão crédito (R$/mês)<input id="r-desp" inputmode="decimal" value="0"></label>
+            <label>Frete e juros do comprador entram na nota<select id="r-nota"><option value="sim">Sim</option><option value="nao">Não</option></select></label>
+          </div>
+          <p class="nota">Fornecedor do Simples dá pouco crédito: reduza o primeiro campo na proporção dessas compras. Folha de pagamento não dá crédito. O IRPJ/CSLL usa 15% + 10% acima de R$ 20 mil/mês + 9%, mês a mês, sobre o lucro desta DRE. O lucro fiscal do contador pode ser diferente.</p>
+        </div>
+        <div class="card">
+          <h2>Crédito do estoque de 31/12/2026</h2>
+          <p class="nota">Quem sai do PIS/COFINS cumulativo pode abater da CBS de 2027 um crédito sobre o estoque comprado no país, desde que faça o inventário em 31/12/2026. Estimativa com o saldo do Tiny hoje; <b>não está somada na DRE acima</b>.</p>
+          <table class="conta" id="r-estoque"></table>
+        </div>
       </div>
     </div>
   </main>

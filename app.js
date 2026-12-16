@@ -1348,7 +1348,7 @@ $("cn-csv").addEventListener("click", () => {
 
 /* ---------- Simulação de precificação ---------- */
 // Mesmas fórmulas de calcular_margem (por unidade): ICMS = preço × alíq. interna da UF; crédito ICMS = custo × ICMS da NF;
-// PIS/COFINS/CBS/IBS sobre o preço; crédito CBS sobre o custo (se a regra tiver); IPI débito/crédito só importado com IPI ativo.
+// PIS/COFINS sobre o preço; CBS/IBS sobre o preço sem ICMS e sem CBS/IBS; crédito CBS sobre o custo (se a regra tiver); IPI débito/crédito só importado com IPI ativo.
 // Cada canal tem seus próprios preço (opcional), comissão %, taxa fixa, frete e Ads % (simulacoes.canais).
 const PC = { lista: [], atual: null, par: null, sujo: false, canal: "Mercado Livre" };
 const PC_CANAIS = ["Mercado Livre", "Amazon", "Shopee", "TikTok Shop"];
@@ -1362,7 +1362,8 @@ function pcAcrMedia(canal, preco) {
   const fx = PC_FAIXA(Number(preco) || 0), b = a.faixas?.[fx];
   const usa = b && b.pedidos >= 30 ? b : a.total;
   if (!usa || !usa.pedidos) return null;
-  return { pct: (Number(usa.frete_pct) || 0) + (Number(usa.juros_pct) || 0), frete: Number(usa.frete_pct) || 0, juros: Number(usa.juros_pct) || 0,
+  // Shopee (regra da NF-e 2027): descontos pagos pela Shopee (cupom, Pix, rebate) reduzem a nota, até o limite da comissão + taxa de serviço
+  return { pct: (Number(usa.frete_pct) || 0) + (Number(usa.juros_pct) || 0) - (Number(usa.desc_pct) || 0), frete: Number(usa.frete_pct) || 0, juros: Number(usa.juros_pct) || 0, desc: Number(usa.desc_pct) || 0,
            rot: usa === b ? PC_FAIXA_ROT[fx] : "todas as faixas", pedidos: usa.pedidos };
 }
 const UFS = ["AC","AL","AM","AP","BA","CE","DF","ES","GO","MA","MG","MS","MT","PA","PB","PE","PI","PR","RJ","RN","RO","RR","RS","SC","SE","SP","TO"];
@@ -1468,8 +1469,10 @@ function pcConta(s, f, canal, preco) {
   const c = {
     preco: P, custo,
     icms: P * aliqDest, cred_icms: custo * (s.aliq_icms_nf ?? 0),
-    pis: P * f.pis, cofins: P * f.cofins, cbs: P * f.cbs, ibs: P * f.ibs,
-    cred_cbs: f.credito_cbs_custo ? custo * f.cbs : 0,
+    pis: P * f.pis, cofins: P * f.cofins,
+    // CBS/IBS por fora: o preço já contém os dois e o ICMS sai da base (LC 214, art. 12)
+    cbs: P * (1 - aliqDest) * f.cbs / (1 + f.cbs + f.ibs), ibs: P * (1 - aliqDest) * f.ibs / (1 + f.cbs + f.ibs),
+    cred_cbs: f.credito_cbs_custo ? custo * (1 - (s.aliq_icms_nf ?? 0)) * (f.cbs + f.ibs) / (1 + f.cbs + f.ibs) : 0,
     ipi_deb: imp ? P * aliqIpi : 0, ipi_cred: imp ? custo * aliqIpi : 0,
     comissao: P * (k.comissao_pct ?? 0) + (Number(k.taxa_fixa) || 0),
     frete: Number(k.frete) || 0, ads: P * (k.ads_pct ?? 0),
@@ -1478,7 +1481,7 @@ function pcConta(s, f, canal, preco) {
   // 2027: frete por fora + juros do comprador entram na nota → imposto da venda também sobre eles (faixa pelo preço da simulação, não pelo P de teste)
   const e27 = f && f.vigencia_inicio >= "2027-01-01";
   c.acr_pct = e27 ? (k.nota27_pct ?? pcAcrMedia(canal, Number(k.preco ?? s.preco) || P)?.pct ?? 0) : 0;
-  c.nota27 = P * c.acr_pct * (aliqDest + f.pis + f.cofins + f.cbs + f.ibs + (imp ? aliqIpi : 0));
+  c.nota27 = P * c.acr_pct * (aliqDest + f.pis + f.cofins + (1 - aliqDest) * (f.cbs + f.ibs) / (1 + f.cbs + f.ibs) + (imp ? aliqIpi : 0));
   c.impostos = c.icms - c.cred_icms + c.pis + c.cofins + c.cbs + c.ibs - c.cred_cbs + c.ipi_deb - c.ipi_cred + c.nota27;
   c.margem = P - custo - c.impostos - c.comissao - c.frete - c.ads - c.outros;
   c.mc = P > 0 ? c.margem / P : null;
@@ -1555,7 +1558,7 @@ function pcCalcular() {
     + lin("&nbsp;&nbsp;CBS + IBS", (c) => c.cbs + c.ibs, true, true)
     + cred("&nbsp;&nbsp;Crédito de CBS da compra", "cred_cbs")
     + (s.origem === "IMPORTADO" ? lin(`&nbsp;&nbsp;IPI na venda (${pcFmtP(H.aliqIpi)}%)`, "ipi_deb", true, true) + cred("&nbsp;&nbsp;Crédito de IPI da compra", "ipi_cred") : "")
-    + `<tr class="sub"><td>&nbsp;&nbsp;Imposto sobre frete/juros do comprador (nota 2027${N && N.acr_pct ? ": " + pcFmtP(N.acr_pct) + "% do preço" : ""})</td><td class="num">—</td><td class="num">${temPreco && N && N.nota27 ? "− " + brl(N.nota27) : "—"}</td></tr>`
+    + `<tr class="sub"><td>&nbsp;&nbsp;Imposto sobre frete/juros do comprador${cn === "Shopee" ? " menos descontos da Shopee" : ""} (nota 2027${N && N.acr_pct ? ": " + pcFmtP(N.acr_pct) + "% do preço" : ""})</td><td class="num">—</td><td class="num">${temPreco && N && N.nota27 ? (N.nota27 > 0 ? "− " + brl(N.nota27) : "+ " + brl(-N.nota27)) : "—"}</td></tr>`
     + lin("Comissão e tarifas do canal", "comissao")
     + lin("Frete", "frete") + lin("Ads", "ads") + lin("Outros custos", "outros")
     + `<tr class="total"><td><b>Margem de contribuição</b></td><td class="num"><b class="${pcCls(H.mc)}">${temPreco ? brl(H.margem) + " · " + pctFmt(H.mc) : "—"}</b></td><td class="num"><b class="${pcCls(N?.mc)}">${temPreco && N ? brl(N.margem) + " · " + pctFmt(N.mc) : "—"}</b></td></tr>`;
@@ -2173,7 +2176,7 @@ async function carregarVa() {
 }
 
 function vaSoma(arr) {
-  const o = { pedidos: 0, preco: 0, ped_frete: 0, frete: 0, ped_juros: 0, juros: 0, frete_gratis: 0, imp_extra: 0 };
+  const o = { pedidos: 0, preco: 0, ped_frete: 0, frete: 0, ped_juros: 0, juros: 0, descp: 0, frete_gratis: 0, imp_extra: 0 };
   arr.forEach((x) => Object.keys(o).forEach((k) => (o[k] += Number(x[k]) || 0)));
   return o;
 }
@@ -2199,7 +2202,8 @@ function renderVa() {
   $("va-kpis").innerHTML =
       kpi("Frete por fora", pctFmt(T.frete / F), `${brl(T.frete)} · em ${pctFmt(T.ped_frete / P)} dos pedidos (${int(T.ped_frete)})`)
     + kpi("Juros / taxa do parcelamento", pctFmt(T.juros / F), `${brl(T.juros)} · em ${pctFmt(T.ped_juros / P)} dos pedidos (${int(T.ped_juros)})`)
-    + kpi("Total a mais na nota 2027", pctFmt((T.frete + T.juros) / F), `${brl(T.frete + T.juros)} sobre ${brl(T.preco)} de faturamento`)
+    + (T.descp ? kpi("Descontos da plataforma (saem da nota)", pctFmt(-T.descp / F), `− ${brl(T.descp)} · cupom, Pix e rebate pagos pela Shopee, até a comissão + taxa`) : "")
+    + kpi("Total a mais na nota 2027", pctFmt((T.frete + T.juros - T.descp) / F), `${brl(T.frete + T.juros - T.descp)} sobre ${brl(T.preco)} de faturamento`)
     + kpi("Imposto 2027 sobre isso", pctFmt(T.imp_extra / F), `${brl(T.imp_extra)} · na alíquota efetiva de cada pedido`, "destaque")
     + kpi("Frete grátis (já no preço)", pctFmt(T.frete_gratis / F), `${brl(T.frete_gratis)} pago por você · só referência`);
   // série por período (soma dos canais filtrados)
@@ -2219,23 +2223,23 @@ function renderVa() {
         tooltip: { callbacks: { label: (c) => ` ${c.dataset.label}: ${c.raw == null ? "—" : c.raw.toFixed(2).replace(".", ",") + "%"}` } } },
       scales: { x: { grid: { display: false } }, y: { beginAtZero: true, ticks: { callback: (v) => Number(v).toLocaleString("pt-BR") + "%" } } } },
   });
-  const cab = (prim) => `<tr><th>${prim}</th><th class="num">Pedidos</th><th class="num">Faturamento</th><th class="num">Frete por fora</th><th class="num">Juros / taxa</th><th class="num">Total a mais</th><th class="num">Imposto 2027</th><th class="num">Frete grátis (no preço)</th></tr>`;
+  const cab = (prim) => `<tr><th>${prim}</th><th class="num">Pedidos</th><th class="num">Faturamento</th><th class="num">Frete por fora</th><th class="num">Juros / taxa</th><th class="num">Desc. plataforma</th><th class="num">Total a mais</th><th class="num">Imposto 2027</th><th class="num">Frete grátis (no preço)</th></tr>`;
   const cel = (v, base, ped, n) => `<td class="num">${brl(v)}<small>${base ? pctFmt(v / base) : "—"}${ped != null ? ` · ${pctFmt(n / (ped || 1))} ped.` : ""}</small></td>`;
   const lin = (rot, l, tot) => `<tr${tot ? ' class="total"' : ""}><td>${tot ? "<b>" + rot + "</b>" : rot}</td><td class="num">${int(l.pedidos)}</td><td class="num">${brl(l.preco)}</td>
-    ${cel(l.frete, l.preco, l.pedidos, l.ped_frete)}${cel(l.juros, l.preco, l.pedidos, l.ped_juros)}${cel(l.frete + l.juros, l.preco)}${cel(l.imp_extra, l.preco)}${cel(l.frete_gratis, l.preco)}</tr>`;
+    ${cel(l.frete, l.preco, l.pedidos, l.ped_frete)}${cel(l.juros, l.preco, l.pedidos, l.ped_juros)}${cel(-l.descp, l.preco)}${cel(l.frete + l.juros - l.descp, l.preco)}${cel(l.imp_extra, l.preco)}${cel(l.frete_gratis, l.preco)}</tr>`;
   $("t-va").innerHTML = cab(VA.ag === "mes" ? "Mês" : VA.ag === "semana" ? "Semana" : "Dia") + lin("TOTAL", T, true) + linhas.slice().reverse().map((l) => lin(vaRotPer(l.periodo), l)).join("");
   // faixas de preço
   const FX = (d.faixas || []).filter((x) => !VA.canal || x.canal === VA.canal);
   const fx = [1, 2, 3, 4, 5].map((k) => ({ k, ...vaSoma(FX.filter((x) => Number(x.faixa) === k)) })).filter((x) => x.pedidos);
   $("t-va-faixa").innerHTML = cab("Preço do pedido") + fx.map((l) => lin(VA_FAIXAS[l.k], l)).join("");
-  $("va-rodape").innerHTML = `${new Date(d.de + "T12:00").toLocaleDateString("pt-BR")} a ${new Date(d.ate + "T12:00").toLocaleDateString("pt-BR")} · dados desde 01/09/2026 (antes disso o histórico ainda não existe). <b>Mercado Livre</b>: frete e juros lidos dos pagamentos do pedido (o que o comprador pagou de fato; frete subsidiado pelo ML não conta). <b>Shopee</b>: frete e taxa do comprador pelo repasse. <b>Amazon</b>: frete = o que o comprador pagou além do preço dos itens. <b>TikTok</b>: ainda sem integração. Abaixo de R$ 79 no ML o comprador costuma pagar frete por fora; acima, o frete é grátis e só sobram os juros.`;
+  $("va-rodape").innerHTML = `${new Date(d.de + "T12:00").toLocaleDateString("pt-BR")} a ${new Date(d.ate + "T12:00").toLocaleDateString("pt-BR")} · dados desde 01/09/2026 (antes disso o histórico ainda não existe). <b>Mercado Livre</b>: frete e juros lidos dos pagamentos do pedido (o que o comprador pagou de fato; frete subsidiado pelo ML não conta). <b>Shopee</b>: frete e taxa do comprador pelo repasse; pela regra da Shopee para a NF-e de 2027, os descontos pagos pela Shopee (cupom, Pix e rebate) saem da nota, até o valor da comissão + taxa de serviço (moedas e promoção do cartão não saem). <b>Amazon</b>: frete = o que o comprador pagou além do preço dos itens. <b>TikTok</b>: ainda sem integração. Abaixo de R$ 79 no ML o comprador costuma pagar frete por fora; acima, o frete é grátis e só sobram os juros.`;
 }
 $("va-csv").addEventListener("click", () => {
   const d = VA.dados; if (!d) return;
   const f = (v) => (v == null ? "" : String(Math.round(Number(v) * 10000) / 10000).replace(".", ","));
   const L = (d.serie || []).filter((x) => !VA.canal || x.canal === VA.canal);
-  const linhas = [["Periodo", "Canal", "Pedidos", "Faturamento", "Pedidos com frete por fora", "Frete por fora", "% frete", "Pedidos com juros", "Juros/taxa", "% juros", "Imposto 2027", "% imposto", "Frete gratis (no preco)", "% frete gratis"].join(";")]
-    .concat(L.map((x) => [x.periodo, x.canal, x.pedidos, f(x.preco), x.ped_frete, f(x.frete), f(x.frete / (x.preco || 1)), x.ped_juros, f(x.juros), f(x.juros / (x.preco || 1)), f(x.imp_extra), f(x.imp_extra / (x.preco || 1)), f(x.frete_gratis), f(x.frete_gratis / (x.preco || 1))].join(";")));
+  const linhas = [["Periodo", "Canal", "Pedidos", "Faturamento", "Pedidos com frete por fora", "Frete por fora", "% frete", "Pedidos com juros", "Juros/taxa", "% juros", "Desconto plataforma", "Imposto 2027", "% imposto", "Frete gratis (no preco)", "% frete gratis"].join(";")]
+    .concat(L.map((x) => [x.periodo, x.canal, x.pedidos, f(x.preco), x.ped_frete, f(x.frete), f(x.frete / (x.preco || 1)), x.ped_juros, f(x.juros), f(x.juros / (x.preco || 1)), f(x.descp), f(x.imp_extra), f(x.imp_extra / (x.preco || 1)), f(x.frete_gratis), f(x.frete_gratis / (x.preco || 1))].join(";")));
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["\ufeff" + linhas.join("\n")], { type: "text/csv;charset=utf-8" }));
   a.download = `frete_juros_comprador_${d.de}_${d.ate}_${VA.ag}${VA.canal ? "_" + VA.canal.replace(/\s+/g, "_") : ""}.csv`; a.click();
@@ -2553,13 +2557,13 @@ function pontoEq(fix, mc, regime) {
 
 function derivar(o) {
   o.rec_liq = o.receita - o.cancelamentos;
-  o.impostos = o.icms_sp + o.difal + o.pis + o.cofins + o.cbs + o.ibs + o.ipi_deb;
+  o.impostos = o.icms_sp + o.difal + o.pis + o.cofins + o.cbs + o.ibs + o.ipi_deb + N(o.nota27);
   o.lucro_bruto = o.rec_liq - o.impostos - o.cmv;
   o.canal = o.tarifa_cheia - o.rebate + o.frete + o.cupom;
   o.ads = o.ads_prod + o.ads_seg;
   o.full = o.full_arm + o.full_col + o.full_inc;
   o.outros_canal = o.difal_ret + o.devol + o.tar_av;
-  o.mc_final = o.margem - o.ads - o.full - o.outros_canal;
+  o.mc_final = o.margem - o.ads - o.full - o.outros_canal + N(o.cred_canal);
   o.desp = o.fixas + o.desp_mes;
   o.ll = o.lair - o.ir;
   o.mc_pct = o.rec_liq ? o.mc_final / o.rec_liq : 0;
@@ -2572,7 +2576,7 @@ function calcMes(x) {
   o.pe = pontoEq(o.desp, o.mc_pct, o.regime);
   return o;
 }
-const CAMPOS_SOMA = ["receita","cancelamentos","icms_sp","difal","pis","cofins","cbs","ibs","ipi_deb","cmv","tarifa_cheia","rebate","frete","cupom","margem","ads_prod","ads_seg","full_arm","full_col","full_inc","difal_ret","devol","tar_av","fixas","desp_mes","ir","lair","itens","pend_canal","sem_custo","ads_ml","ads_amz","ads_shp","ads_tt"];
+const CAMPOS_SOMA = ["receita","cancelamentos","icms_sp","difal","pis","cofins","cbs","ibs","ipi_deb","cmv","tarifa_cheia","rebate","frete","cupom","margem","ads_prod","ads_seg","full_arm","full_col","full_inc","difal_ret","devol","tar_av","fixas","desp_mes","ir","lair","itens","pend_canal","sem_custo","ads_ml","ads_amz","ads_shp","ads_tt","nota27","cred_canal","cred_desp","custo_cheio","ir_pres"];
 // Ads por canal (vem de fatura_canal): detalhe da linha de Publicidade na visão da empresa toda
 const ADS_CANAIS = [["Mercado Livre", "ads_ml"], ["Amazon", "ads_amz"], ["Shopee", "ads_shp"], ["TikTok Shop", "ads_tt"]];
 function somar(lista) {
@@ -2585,22 +2589,26 @@ const LINHAS_DRE = [
   { rot: "Receita bruta de vendas", k: "receita", cat: "rec" },
   { rot: "(−) Cancelamentos", k: "cancelamentos", neg: 1, cat: "sai" },
   { rot: "= Receita líquida", k: "rec_liq", tipo: "sub", cat: "rec" },
-  { rot: "(−) Impostos sobre vendas", k: "impostos", neg: 1, cat: "sai", filhos: [["ICMS SP", "icms_sp"], ["DIFAL (ICMS do estado do cliente)", "difal"], ["PIS", "pis"], ["COFINS", "cofins"], ["CBS", "cbs"], ["IBS", "ibs"], ["IPI", "ipi_deb"]] },
+  { rot: "(−) Impostos sobre vendas", k: "impostos", neg: 1, cat: "sai", filhos: [["ICMS SP", "icms_sp"], ["DIFAL (ICMS do estado do cliente)", "difal"], ["PIS", "pis"], ["COFINS", "cofins"], ["CBS", "cbs"], ["IBS", "ibs"], ["Imposto sobre frete e juros pagos pelo comprador (nota 2027)", "nota27", 0, 1], ["IPI", "ipi_deb"]] },
   { rot: "(−) Custo das mercadorias (CMV, líquido de créditos)", k: "cmv", neg: 1, cat: "sai" },
   { rot: "= Lucro bruto", k: "lucro_bruto", tipo: "sub", cat: "res" },
   { rot: "(−) Custos do canal por venda", k: "canal", neg: 1, pend: 1, cat: "sai", filhos: [["Tarifa do marketplace", "tarifa_cheia"], ["(+) Rebate", "rebate", 1], ["Frete do vendedor", "frete"], ["Cupom do vendedor", "cupom"]] },
   { rot: "(−) Publicidade (Ads)", k: "ads", neg: 1, fat: 1, cat: "sai", filhos: [["Product Ads", "ads_prod"], ["Ads de seguidores", "ads_seg"]] },
   { rot: "(−) Full / FBA (armazenagem, coleta, remoção)", k: "full", neg: 1, fat: 1, cat: "sai", filhos: [["Armazenagem", "full_arm"], ["Coleta / remoção", "full_col"], ["Inconformidade", "full_inc"]] },
   { rot: "(−) Outros da fatura do canal", k: "outros_canal", neg: 1, fat: 1, cat: "sai", filhos: [["DIFAL retido pelo ML", "difal_ret"], ["Devoluções e reembolsos", "devol"], ["Tarifas avulsas e ajustes", "tar_av"]] },
+  { rot: "(+) Crédito de CBS/IBS sobre tarifas, frete, Ads e Full", k: "cred_canal", cat: "rec", so27: 1 },
   { rot: "= Margem de contribuição", k: "mc_final", tipo: "sub", cat: "res" },
   { rot: "(−) Despesas fixas", k: "fixas", neg: 1, cat: "sai", rateio: 1 },
   { rot: "(−) Despesas do mês", k: "desp_mes", neg: 1, cat: "sai", rateio: 1 },
+  { rot: "(+) Crédito de CBS/IBS sobre despesas", k: "cred_desp", cat: "rec", so27: 1, rateio: 1 },
   { rot: "= Lucro antes do IR/CSLL", k: "lair", tipo: "sub", cat: "res" },
   { rot: "(−) IRPJ + CSLL", k: "ir", neg: 1, cat: "sai", rateio: 1 },
   { rot: "= Lucro líquido", k: "ll", tipo: "fim", cat: "res" },
 ];
 let DRE_CANAL = ""; // "" = empresa toda (padrão)
-const filhosDre = (L) => (L.k === "ads" && !DRE_CANAL ? ADS_CANAIS : L.filhos);
+// so27 / 4º item do filho = linha que só aparece quando tem valor (regras de 2027)
+const filhosDre = (L, T = DRE_TOT) => (L.k === "ads" && !DRE_CANAL ? ADS_CANAIS : L.filhos)?.filter((f) => !f[3] || N(T?.[f[1]]));
+const linhasDre = (T) => LINHAS_DRE.filter((L) => !L.so27 || N(T?.[L.k]));
 const CANAIS_COM_FATURA = ["", "Mercado Livre", "Amazon"];
 
 function dreInit() {
@@ -2704,9 +2712,120 @@ async function carregarDre() {
       o.sem_ads[k] = !fatc.error && !f;
     });
   });
+  await carregarReal(pDe, pAte);
   DRE_TOT = somar(DRE);
-  renderDre(); simInit(); graficoPe();
+  renderDre(); simInit(); graficoPe(); renderReal();
 }
+
+/* ---------- Lucro Real (regras de 2027) ---------- */
+// Refaz os meses pelas regras de 2027: sai PIS/COFINS/IPI, entra CBS/IBS por fora (base sem ICMS) com crédito, IRPJ/CSLL sobre o lucro.
+// A mesma conta vale para a DRE oficial nos meses em que o regime já é Lucro Real (premissas padrão).
+const REAL_PADRAO = { compra: 1, canal: 1, desp: 0, nota: true };
+const REAL = { ver: false, k: { ...REAL_PADRAO }, par: null, base: null, baseEmp: null, emp: null, acr: [], estoque: undefined, erro: "", lista: [], tot: null };
+const irReal = (l) => (l > 0 ? 0.24 * l + 0.10 * Math.max(l - 20000, 0) : 0);
+const irPresumido = (f) => 0.15 * 0.08 * f + 0.10 * Math.max(0.08 * f - 20000, 0) + 0.09 * 0.12 * f;
+
+function mesSemIr(o, b, acr, P, K) {
+  const t = P.cbs + P.ibs, v = 1 + t, r = { ...o };
+  const nota = N(b?.base_nota), icms = N(b?.icms), custo = N(b?.custo), ci = N(b?.cred_icms);
+  const venda = (nota - icms) / v, aicms = nota ? icms / nota : 0;
+  r.pis = r.cofins = r.ipi_deb = 0;
+  r.cbs = venda * P.cbs; r.ibs = venda * P.ibs;
+  r.nota27 = K.nota ? acr * (aicms + (1 - aicms) * t / v) : 0;
+  r.custo_cheio = custo;
+  r.cmv = custo - ci - (custo - ci) / v * t * K.compra;
+  r.cred_canal = (o.canal + o.ads + o.full + o.tar_av - o.cupom) / v * t * K.canal;
+  r.cred_desp = K.desp * N(o.share) / v * t;
+  r.margem = o.rec_liq - (r.icms_sp + r.difal + r.cbs + r.ibs + r.nota27) - r.cmv - o.canal;
+  derivar(r);
+  r.lair = r.mc_final - r.desp + r.cred_desp;
+  return r;
+}
+function refazerReal(lista, K) {
+  const acrDe = (mes, canal) => REAL.acr.filter((x) => x.periodo === mes && (!canal || x.canal === canal)).reduce((s, x) => s + N(x.frete) + N(x.juros) - N(x.descp), 0);
+  const acha = (B, mes) => (B?.meses || []).find((x) => x.mes === mes);
+  return lista.map((o) => {
+    const r = mesSemIr(o, acha(REAL.base, o.mes), acrDe(o.mes, DRE_CANAL), REAL.par, K);
+    const e0 = DRE_CANAL ? REAL.emp.find((x) => x.mes === o.mes) : o;
+    const e = DRE_CANAL ? mesSemIr(e0, acha(REAL.baseEmp, o.mes), acrDe(o.mes, ""), REAL.par, K) : r;
+    r.ir = irReal(e.lair) * N(o.share); r.ir_pres = irPresumido(e0.rec_liq) * N(o.share);
+    r.regime = "REAL"; derivar(r); r.pe = pontoEq(r.desp - r.cred_desp, r.mc_pct, "REAL");
+    return r;
+  });
+}
+async function carregarReal(pDe, pAte) {
+  REAL.erro = ""; REAL.par = null;
+  if (!REAL.ver && !DRE.some((o) => o.regime === "REAL")) return;
+  const nada = Promise.resolve({ data: null });
+  const [b, be, em, ac, es] = await Promise.all([
+    sb.rpc("dre_real_base", { p_de: pDe, p_ate: pAte, p_canal: DRE_CANAL || null }),
+    DRE_CANAL ? sb.rpc("dre_real_base", { p_de: pDe, p_ate: pAte, p_canal: null }) : nada,
+    DRE_CANAL ? sb.rpc("dre", { p_de: pDe, p_ate: pAte, p_canal: null }) : nada,
+    sb.rpc("acrescimos_comprador", { p_de: pDe, p_ate: fimMes(pAte.slice(0, 7)), p_canal: null, p_agrupar: "mes" }),
+    REAL.estoque === undefined ? sb.rpc("estoque_credito_cbs") : nada,
+  ]);
+  const er = b.error || be.error || em.error || ac.error;
+  if (er) { REAL.erro = er.message; return; }
+  REAL.base = b.data; REAL.baseEmp = be.data; REAL.emp = (em.data || []).map(calcMes); REAL.acr = ac.data?.serie || [];
+  REAL.par = { cbs: N(b.data.param.cbs), ibs: N(b.data.param.ibs) };
+  if (es.data) REAL.estoque = es.data;
+  const oficiais = refazerReal(DRE, REAL_PADRAO);
+  DRE = DRE.map((o, i) => (o.regime === "REAL" ? oficiais[i] : o));
+}
+
+function renderReal() {
+  $("dre-normal").classList.toggle("hidden", REAL.ver); $("dre-real").classList.toggle("hidden", !REAL.ver);
+  document.querySelectorAll("#dre-vista button").forEach((b) => b.classList.toggle("ativo", (b.dataset.v === "real") === REAL.ver));
+  if (!REAL.ver) return;
+  if (!REAL.par || !DRE.length) { $("r-kpis").innerHTML = ""; $("t-comp").innerHTML = ""; $("t-real").innerHTML = `<tr><td>${REAL.erro ? "Erro: " + esc(REAL.erro) : "Sem dados no período."}</td></tr>`; return; }
+  const R = (REAL.lista = refazerReal(DRE, REAL.k)), T = (REAL.tot = somar(R));
+  tabelaDre("t-real", R, T, renderReal);
+  // comparação: só meses que de fato foram Presumido
+  const idx = DRE.map((o, i) => i).filter((i) => DRE[i].regime !== "REAL");
+  const A = idx.map((i) => DRE[i]), B = idx.map((i) => R[i]), TA = somar(A), TB = somar(B);
+  // imposto sobre a venda já descontados os créditos (compra e canal)
+  const impA = (a, b) => a.impostos - (b.custo_cheio - a.cmv), impB = (b) => b.impostos - (b.custo_cheio - b.cmv) - b.cred_canal - b.cred_desp;
+  const kpi = (r, v, s, c = "", d = "") => `<div class="card kpi ${d}"><span class="rot">${r}</span><b class="${c}">${v}</b><small>${s}</small></div>`;
+  const pc = (v, o) => (o.rec_liq ? pct1(v / o.rec_liq) + " da receita líquida" : "");
+  const dif = TB.ll - TA.ll, sinal = (v) => (v > 0 ? "+ " : "") + brl(v);
+  $("r-kpis").innerHTML = !A.length ? kpi("Lucro líquido", brl(T.ll), "Lucro Real já em vigor no período", T.ll < 0 ? "desce" : "", "destaque") :
+      kpi("Lucro líquido hoje", brl(TA.ll), "Presumido · " + pc(TA.ll, TA), TA.ll < 0 ? "desce" : "")
+    + kpi("Lucro líquido no Lucro Real", brl(TB.ll), "regras de 2027 · " + pc(TB.ll, TB), TB.ll < 0 ? "desce" : "", "destaque")
+    + kpi("Diferença no período", sinal(dif), `média ${sinal(dif / A.length)}/mês`, dif < 0 ? "desce" : "sobe")
+    + kpi("Impostos sobre a venda", brl(impB(TB)), `já com os créditos · hoje ${brl(impA(TA, TB))}`)
+    + kpi("IRPJ + CSLL", brl(TB.ir), `sobre o lucro · hoje ${brl(TA.ir)} (sobre o faturamento)`);
+  const lin = (rot, f, cls = "", sin = false) => `<tr class="${cls}"><td>${rot}</td>${A.map((a, i) => [a, B[i]]).concat([[TA, TB]]).map(([a, b]) => { const v = f(a, b); return `<td class="num${v < 0 && sin ? " desce" : ""}">${sin === 2 ? sinal(v) : brl(v)}</td>`; }).join("")}</tr>`;
+  $("t-comp").innerHTML = !A.length ? `<tr><td>No período escolhido o regime já é Lucro Real.</td></tr>` :
+    `<tr><th>Presumido hoje × Lucro Real 2027</th>${A.map((o) => `<th class="num">${mesRot(o.mes)}</th>`).join("")}<th class="num">Total</th></tr>`
+    + lin("Receita líquida", (a) => a.rec_liq, "cat-rec")
+    + lin("Impostos sobre a venda, já com créditos · hoje", impA, "cat-sai") + lin("Impostos sobre a venda, já com créditos · Real", (a, b) => impB(b), "cat-sai")
+    + lin("IRPJ + CSLL · hoje", (a) => a.ir, "cat-sai") + lin("IRPJ + CSLL · Real", (a, b) => b.ir, "cat-sai")
+    + lin("Lucro líquido · hoje (Presumido)", (a) => a.ll, "cat-res", 1) + lin("Lucro líquido · Lucro Real 2027", (a, b) => b.ll, "cat-res", 1)
+    + lin("Diferença", (a, b) => b.ll - a.ll, "fim cat-res", 2)
+    + lin("Se ficasse no Presumido em 2027 (CBS + IR sobre o faturamento)", (a, b) => b.lair - b.ir_pres, "", 1);
+  // estoque de 31/12
+  const E = REAL.estoque;
+  if (E) {
+    const c = N(E.nacional) * 0.0925, l = (r, v, k = "") => `<tr class="${k}"><td>${r}</td><td>${v}</td></tr>`;
+    $("r-estoque").innerHTML = l("Estoque nacional hoje, a custo", brl(E.nacional)) + l("Crédito estimado (9,25%)", brl(c)) + l("Abatimento da CBS por mês, em 12 parcelas", brl(c / 12), "tot")
+      + l("Estoque importado hoje, a custo", brl(E.importado)) + l("Crédito dos importados", "PIS/Cofins pagos na importação")
+      + (E.sem_custo ? l("Produtos com estoque e sem custo (fora da conta)", int(E.sem_custo)) : "");
+  }
+  const av = [`Simulação: os meses abaixo aconteceram no Presumido e foram refeitos com as regras de 2027, mantendo os <b>mesmos preços, custos e vendas</b>. CBS <b>${pcFmtP(REAL.par.cbs)}%</b> + IBS <b>${pcFmtP(REAL.par.ibs)}%</b>; saem PIS, COFINS e IPI.`];
+  if (DRE_CANAL) av.push(`Mostrando só <b>${esc(DRE_CANAL)}</b>: despesas e IRPJ/CSLL são da empresa toda, rateados pelo faturamento.`);
+  const hoje = iso(new Date()).slice(0, 7);
+  if (DRE.some((o) => o.mes.slice(0, 7) === hoje)) av.push(`<b>${mesRot(hoje + "-01")}</b> está parcial: tem as vendas até agora, mas as despesas fixas do mês inteiro.`);
+  if (T.pend_canal) av.push(`${int(T.pend_canal)} itens ainda sem tarifa e frete do canal: o lucro aparece <b>acima do real</b>, nos dois regimes.`);
+  $("r-aviso").innerHTML = av.join("<br>");
+}
+document.querySelectorAll("#dre-vista button").forEach((b) => b.addEventListener("click", () => { REAL.ver = b.dataset.v === "real"; carregarDre(); }));
+function lerPremissas() {
+  const pc = (id) => Math.min(100, Math.max(0, parseBR($(id).value) || 0)) / 100;
+  REAL.k = { compra: pc("r-compra"), canal: pc("r-canal"), desp: Math.max(0, parseBR($("r-desp").value) || 0), nota: $("r-nota").value === "sim" };
+  renderReal();
+}
+["r-compra", "r-canal", "r-desp"].forEach((id) => $(id).addEventListener("input", lerPremissas));
+$("r-nota").addEventListener("change", lerPremissas);
 
 function renderCanaisDre(lista) {
   if (DRE_CANAL && !lista.some((c) => c.grupo === DRE_CANAL)) lista = lista.concat([{ grupo: DRE_CANAL, fat: 0 }]);
@@ -2730,23 +2849,28 @@ function celula(o, k, neg, linha) {
   return `<td class="num${cls}">${txt}</td>`;
 }
 
-function renderDre() {
-  if (!DRE.length) return ($("t-dre").innerHTML = `<tr><td>Sem dados no período.</td></tr>`);
-  const T = DRE_TOT;
-  let h = `<tr><th>Conta</th>${DRE.map((o) => `<th class="num" title="Regime ${o.regime === "REAL" ? "Lucro Real" : "Lucro Presumido"}">${mesRot(o.mes)}<br><small>${o.regime === "REAL" ? "Real" : "Presumido"}</small></th>`).join("")}<th class="num">Total</th><th class="num">% rec. líq.</th></tr>`;
-  LINHAS_DRE.forEach((L, i) => {
+function tabelaDre(id, lista, T, refazer) {
+  let h = `<tr><th>Conta</th>${lista.map((o) => `<th class="num" title="Regime ${o.regime === "REAL" ? "Lucro Real" : "Lucro Presumido"}">${mesRot(o.mes)}<br><small>${o.regime === "REAL" ? "Real" : "Presumido"}</small></th>`).join("")}<th class="num">Total</th><th class="num">% rec. líq.</th></tr>`;
+  linhasDre(T).forEach((L) => {
+    const i = L.k;
     const aberto = dreAbertos.has(i);
     const cls = (L.filhos ? "grupo" + (aberto ? " aberto" : "") : L.tipo || "") + " cat-" + L.cat;
     const rot = L.rateio && DRE_CANAL ? `${L.rot} <span class="rateio" title="Parte do canal, proporcional ao faturamento dele no mês">rateio</span>` : L.rot;
-    h += `<tr class="${cls}" data-i="${i}"><td>${rot}</td>${DRE.map((o) => celula(o, L.k, L.neg, L)).join("")}${celula(T, L.k, L.neg)}<td class="num pc">${T.rec_liq ? pct1(N(T[L.k]) / T.rec_liq) : "—"}</td></tr>`;
-    (filhosDre(L) || []).forEach(([rot, k, positivo]) => {
-      h += `<tr class="det cat-${L.cat}${aberto ? "" : " hidden"}"><td>${rot}</td>${DRE.map((o) => celula(o, k, !positivo, L)).join("")}${celula(T, k, !positivo)}<td class="num pc">${T.rec_liq ? pct1(N(T[k]) / T.rec_liq) : "—"}</td></tr>`;
+    h += `<tr class="${cls}" data-i="${i}"><td>${rot}</td>${lista.map((o) => celula(o, L.k, L.neg, L)).join("")}${celula(T, L.k, L.neg)}<td class="num pc">${T.rec_liq ? pct1(N(T[L.k]) / T.rec_liq) : "—"}</td></tr>`;
+    (filhosDre(L, T) || []).forEach(([rot, k, positivo]) => {
+      h += `<tr class="det cat-${L.cat}${aberto ? "" : " hidden"}"><td>${rot}</td>${lista.map((o) => celula(o, k, !positivo, L)).join("")}${celula(T, k, !positivo)}<td class="num pc">${T.rec_liq ? pct1(N(T[k]) / T.rec_liq) : "—"}</td></tr>`;
     });
   });
-  $("t-dre").innerHTML = h;
-  $("t-dre").querySelectorAll("tr.grupo td:first-child").forEach((td) => td.addEventListener("click", () => {
-    const i = Number(td.parentElement.dataset.i); dreAbertos.has(i) ? dreAbertos.delete(i) : dreAbertos.add(i); renderDre();
+  $(id).innerHTML = h;
+  $(id).querySelectorAll("tr.grupo td:first-child").forEach((td) => td.addEventListener("click", () => {
+    const i = td.parentElement.dataset.i; dreAbertos.has(i) ? dreAbertos.delete(i) : dreAbertos.add(i); refazer();
   }));
+}
+
+function renderDre() {
+  if (!DRE.length) return ($("t-dre").innerHTML = `<tr><td>Sem dados no período.</td></tr>`);
+  const T = DRE_TOT;
+  tabelaDre("t-dre", DRE, T, renderDre);
 
   // KPIs
   const n = DRE.length;
@@ -2831,20 +2955,21 @@ function simCalc() {
 ["s-fat", "s-mc", "s-fix"].forEach((id) => $(id).addEventListener("input", simCalc));
 $("s-reg").addEventListener("change", simCalc);
 $("dre-csv").addEventListener("click", () => {
-  if (!DRE.length) return;
+  const real = REAL.ver && REAL.tot, lista = real ? REAL.lista : DRE, tot = real ? REAL.tot : DRE_TOT;
+  if (!lista.length) return;
   const f = (v) => `"${num2(v)}"`;
-  const linhas = [["Conta", ...DRE.map((o) => mesRot(o.mes)), "Total"].join(";")];
-  LINHAS_DRE.forEach((L) => {
+  const linhas = [["Conta", ...lista.map((o) => mesRot(o.mes)), "Total"].join(";")];
+  linhasDre(tot).forEach((L) => {
     const sinal = L.neg ? -1 : 1;
-    linhas.push([`"${L.rot}"`, ...DRE.map((o) => f(sinal * N(o[L.k]))), f(sinal * N(DRE_TOT[L.k]))].join(";"));
-    (filhosDre(L) || []).forEach(([rot, k, pos]) => {
+    linhas.push([`"${L.rot}"`, ...lista.map((o) => f(sinal * N(o[L.k]))), f(sinal * N(tot[L.k]))].join(";"));
+    (filhosDre(L, tot) || []).forEach(([rot, k, pos]) => {
       const s = pos ? 1 : -1;
-      linhas.push([`"   ${rot}"`, ...DRE.map((o) => f(s * N(o[k]))), f(s * N(DRE_TOT[k]))].join(";"));
+      linhas.push([`"   ${rot}"`, ...lista.map((o) => f(s * N(o[k]))), f(s * N(tot[k]))].join(";"));
     });
   });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["﻿" + linhas.join("\n")], { type: "text/csv;charset=utf-8" }));
-  a.download = `dre_${$("dre-de").value}_${$("dre-ate").value}.csv`; a.click();
+  a.download = `dre_${real ? "lucro_real_" : ""}${$("dre-de").value}_${$("dre-ate").value}.csv`; a.click();
 });
 
 /* ---------- lançamentos ---------- */

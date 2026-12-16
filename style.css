@@ -551,3 +551,6 @@ td small .mini-link { font-size: 11.5px; }
 .nf-form select, .nf-form input { max-width: 180px; }
 #t-tacos td.num small, #t-tacos-mes td.num small { display: block; color: var(--suave); font-size: 11px; margin-top: 2px; white-space: nowrap; }
 #t-tacos td small em, #cn-ads-kpis small em { font-style: normal; }
+/* DRE: vistas (atual × Lucro Real 2027) */
+.dre-vista { display: contents; }
+.dre-vista.hidden { display: none; }
