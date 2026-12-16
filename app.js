@@ -222,6 +222,7 @@ async function carregar() {
   if (window.ABA === "produto") return carregarProduto();
   const meu = ++REQ_ID;
   abcCarregar("painel", null, () => meu === REQ_ID);
+  tacosCarregar(() => meu === REQ_ID);
   const { data, error } = await sb.rpc("painel", { p_de: $("de").value, p_ate: $("ate").value });
   if (meu !== REQ_ID) return;
   if (error) {
@@ -590,15 +591,15 @@ $("btn-novo-kit").addEventListener("click", () => editarKit(null, true));
 /* ---------- abas por marketplace (dashboard + sub-abas) ---------- */
 // O que cada canal já tem integrado. "ok" = dado real; "parcial" = só pelo Tiny; "espera" = aguardando integração.
 const CANAIS = {
-  "Mercado Livre": { curto: "ml", integ: { Pedidos: "ok", Taxas: "ok", "Estoque Full": "ok", Devoluções: "ok", Perguntas: "ok" },
-    subs: ["geral", "abc", "nf", "acoes", "estoque", "devolucoes", "perguntas", "qualidade"] },
+  "Mercado Livre": { curto: "ml", integ: { Pedidos: "ok", Taxas: "ok", "Estoque Full": "ok", Devoluções: "ok", Publicidade: "ok", Perguntas: "ok" },
+    subs: ["geral", "abc", "ads", "nf", "acoes", "estoque", "devolucoes", "perguntas", "qualidade"] },
   Amazon: { curto: "amazon", integ: { Pedidos: "ok", Taxas: "ok", "Estoque FBA": "ok", Reembolsos: "ok", Publicidade: "ok", Perguntas: "sem API" },
     subs: ["geral", "abc", "ads", "nf", "acoes", "estoque", "devolucoes", "perguntas"] },
-  Shopee: { curto: "shopee", integ: { Pedidos: "ok", Taxas: "ok", Estoque: "parcial", Devoluções: "ok", Perguntas: "espera" },
-    subs: ["geral", "abc", "nf", "acoes", "estoque", "devolucoes", "perguntas"],
+  Shopee: { curto: "shopee", integ: { Pedidos: "ok", Taxas: "ok", Estoque: "parcial", Devoluções: "ok", Publicidade: "ok", Perguntas: "espera" },
+    subs: ["geral", "abc", "ads", "nf", "acoes", "estoque", "devolucoes", "perguntas"],
     aviso: "Shopee conectada em 07/12. A margem usa o repasse real da Shopee (comissão, taxas, cupom e frete) assim que o repasse do pedido é lido; antes disso o pedido aparece com o valor do Tiny." },
-  "TikTok Shop": { curto: "tiktok", integ: { Pedidos: "parcial", Taxas: "espera", Estoque: "parcial", Devoluções: "espera", Perguntas: "espera" },
-    subs: ["geral", "abc", "nf", "acoes", "estoque", "devolucoes", "perguntas"],
+  "TikTok Shop": { curto: "tiktok", integ: { Pedidos: "parcial", Taxas: "espera", Estoque: "parcial", Devoluções: "espera", Publicidade: "manual", Perguntas: "espera" },
+    subs: ["geral", "abc", "ads", "nf", "acoes", "estoque", "devolucoes", "perguntas"],
     aviso: "Integração com o TikTok Shop em andamento (aguardando o gerente de contas e o app no Partner Center). Pedidos e estoque vêm do Tiny; a margem ainda não desconta as taxas do TikTok, por isso aparece alta." },
 };
 const SUB_NOME = { geral: "Visão geral", abc: "Curva ABC", ads: "Publicidade", nf: "NF a regularizar", acoes: "Ações do dia", estoque: "Estoque", devolucoes: "Devoluções e reclamações", perguntas: "Perguntas", qualidade: "Qualidade do Full" };
@@ -634,7 +635,7 @@ async function carregarCanal() {
   const cfg = CANAIS[CN.canal], req = ++CN.req;
   $("cn-titulo").textContent = CN.canal === "TikTok Shop" ? "TikTok Shop" : CN.canal;
   $("cn-integ").innerHTML = Object.entries(cfg.integ).map(([k, v]) =>
-    `<span class="integ ${v === "ok" ? "ok" : v === "parcial" ? "parcial" : "espera"}" title="${v === "ok" ? "integrado" : v === "parcial" ? "só pelo Tiny" : v === "sem API" ? "o canal não oferece pela API" : "aguardando integração"}">${esc(k)}${v === "ok" ? "" : v === "parcial" ? " · Tiny" : v === "sem API" ? " · sem API" : " · em andamento"}</span>`).join("");
+    `<span class="integ ${v === "ok" ? "ok" : v === "parcial" || v === "manual" ? "parcial" : "espera"}" title="${v === "ok" ? "integrado" : v === "manual" ? "lançado à mão em Lançamentos" : v === "parcial" ? "só pelo Tiny" : v === "sem API" ? "o canal não oferece pela API" : "aguardando integração"}">${esc(k)}${v === "ok" ? "" : v === "manual" ? " · manual" : v === "parcial" ? " · Tiny" : v === "sem API" ? " · sem API" : " · em andamento"}</span>`).join("");
   $("cn-aviso").textContent = cfg.aviso || ""; $("cn-aviso").classList.toggle("hidden", !cfg.aviso);
   $("cn-subabas").innerHTML = cfg.subs.map((s) => `<button data-sub="${s}" role="tab"><span>${SUB_NOME[s]}</span><b class="contador hidden" data-cont="${s}"></b></button>`).join("");
   $("cn-subabas").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => cnTrocarSub(b.dataset.sub)));
@@ -643,7 +644,8 @@ async function carregarCanal() {
   cnTrocarSub(cnSub());
   $("cn-kpis").innerHTML = `<div class="card kpi"><span class="rot">Carregando…</span><b>—</b></div>`;
   abcCarregar("canal", CN.canal, () => req === CN.req);
-  if (cfg.subs.includes("ads")) adsCarregar(() => req === CN.req);
+  adsCarregar(() => req === CN.req);
+  tacosCarregar(() => req === CN.req);
   nfCarregar(() => req === CN.req);
   const { data, error } = await sb.rpc("canal_painel", { p_canal: CN.canal, p_de: $("de").value || null, p_ate: $("ate").value || null });
   if (req !== CN.req) return; // outra carga mais nova já começou
@@ -756,22 +758,119 @@ function cnGrafico() {
   });
 }
 
-/* ---------- PUBLICIDADE AMAZON (Sponsored Products) ---------- */
-const ADS = { dados: null, filtro: "", busca: "" };
+/* ---------- PUBLICIDADE (Amazon, Mercado Livre, Shopee; TikTok lançado à mão) ---------- */
+const ADS = { dados: null, filtro: "", busca: "", canal: "" };
 const ADS_FILTROS = { "": "Todos", prejuizo: "Dando prejuízo", acima: "ACoS acima do máximo", semvenda: "Gasto sem venda", bons: "Dando lucro" };
+const SHOPEE_LOJA = "349820099";
+const ADS_CFG = {
+  Amazon: { nome: "Amazon", titulo: "Publicidade na Amazon · Sponsored Products", onde: "no Amazon Ads (Campaign Manager)",
+    atrib: "vendas que a Amazon atribui ao anúncio até 7 dias depois do clique (por isso os últimos 7 dias ainda podem subir)",
+    link: (x) => [`https://www.amazon.com.br/dp/${encodeURIComponent(x.asin || "")}`, x.asin] },
+  "Mercado Livre": { nome: "ML", titulo: "Publicidade no Mercado Livre · Product Ads", onde: "no Mercado Livre (Publicidade → Product Ads)",
+    atrib: "vendas diretas (do próprio anúncio) e indiretas (outro produto seu) que o Mercado Livre atribui ao clique; os últimos dias ainda podem subir",
+    extra: " Cada linha é um anúncio (MLB). Os Ads de seguidores ficam fora daqui e entram só na DRE.",
+    link: (x) => [linkMl(x.item_id), x.item_id] },
+  Shopee: { nome: "Shopee", titulo: "Publicidade na Shopee · Shopee Ads", onde: "no Seller Center (Central de Marketing → Shopee Ads)",
+    atrib: "vendas que a Shopee atribui ao clique, incluindo outros produtos da loja e pedidos depois cancelados (por isso podem passar do faturamento do produto)",
+    extra: " Campanha automática com vários produtos aparece como uma linha só, sem margem: a Shopee não separa por produto.",
+    link: (x) => (String(x.item_id).startsWith("camp:") ? null : [`https://shopee.com.br/product/${SHOPEE_LOJA}/${x.item_id}`, x.item_id]) },
+};
+const ADS_STATUS = { active: "ativa", ongoing: "ativa", paused: "pausada", closed: "encerrada", ended: "encerrada", deleted: "excluída", scheduled: "agendada" };
+const adsCfg = () => ADS_CFG[CN.canal] || ADS_CFG.Amazon;
+const adsLink = (x) => { const l = adsCfg().link(x); return l && l[1] ? `<a class="mini-link" href="${l[0]}" target="_blank" rel="noopener">${esc(l[1])} ↗</a> · ` : ""; };
+
+// a consulta da Amazon usa nomes próprios; aqui tudo fica com o mesmo nome dos outros canais
+function adsPadronizar(d) {
+  const K = d.kpis || {};
+  if (K.fat_amazon !== undefined) {
+    Object.assign(K, { fat_canal: K.fat_amazon, margem_canal: K.margem_amazon, mc_canal: K.mc_amazon });
+    (d.serie || []).forEach((x) => { x.fat_canal = x.fat_amazon; });
+  }
+  return d;
+}
 
 async function adsCarregar(atual) {
+  const canal = CN.canal, c = ADS_CFG[canal];
+  if (ADS.canal !== canal) { ADS.filtro = ""; ADS.busca = ""; $("ads-busca").value = ""; ADS.canal = canal; }
+  ADS.dados = null; ADS.termos = null;
+  document.querySelectorAll("#aba-canal [data-ads-so]").forEach((el) => el.classList.toggle("hidden", !el.dataset.adsSo.split("|").includes(canal)));
+  if (!c) return; // TikTok: só o gasto lançado à mão (quadro de TACoS)
+  $("ads-titulo").textContent = c.titulo;
+  $("ads-nota").innerHTML = `Segue o período da barra do topo. <b>Vendas pelos anúncios</b> = ${c.atrib}. <b>ACoS</b> = investimento ÷ vendas dos anúncios. <b>TACoS</b> = investimento ÷ todo o faturamento do canal no período. <b>ACoS máximo</b> = margem do produto antes da publicidade (últimos 90 dias): acima dele o anúncio dá prejuízo. <b>Lucro do anúncio</b> = vendas dos anúncios × essa margem − investimento (estimativa).${c.extra || ""}`;
+  $("ads-onde").textContent = `Pelos números do período. Ajuste ${c.onde}.`;
+  ["ads-kpis2", "ads-acoes", "t-ads-camp", "t-ads-sku", "ads-filtro"].forEach((id) => { $(id).innerHTML = ""; });
+  graficos.ads?.destroy(); graficos.ads = null;
+  $("ads-atual").textContent = "";
   $("ads-kpis").innerHTML = `<div class="card kpi"><span class="rot">Carregando…</span><b>—</b></div>`;
-  const { data, error } = await sb.rpc("amz_ads_painel", { p_de: $("de").value || null, p_ate: $("ate").value || null });
+  const per = { p_de: $("de").value || null, p_ate: $("ate").value || null };
+  const { data, error } = canal === "Amazon" ? await sb.rpc("amz_ads_painel", per) : await sb.rpc("ads_painel", { p_canal: canal, ...per });
   if (!atual()) return;
-  if (error) {
-    ADS.dados = null;
-    return ($("ads-kpis").innerHTML = `<div class="card kpi"><span class="rot">Erro</span><small>${esc(error.message)}</small></div>`);
-  }
-  ADS.dados = data; renderAds();
-  const t = await sb.rpc("amz_ads_termos_painel", { p_de: $("de").value || null, p_ate: $("ate").value || null });
+  if (error) return ($("ads-kpis").innerHTML = `<div class="card kpi"><span class="rot">Erro</span><small>${esc(error.message)}</small></div>`);
+  ADS.dados = adsPadronizar(data); renderAds();
+  if (canal !== "Amazon") return;
+  const t = await sb.rpc("amz_ads_termos_painel", per);
   if (!atual()) return;
   ADS.termos = t.error ? { erro: t.error.message } : t.data; renderTermos();
+}
+
+/* ---------- TACoS de todos os canais (Painel e abas de canal) ---------- */
+const TACOS = { dados: null };
+async function tacosCarregar(atual) {
+  const { data, error } = await sb.rpc("tacos_canais", { p_de: $("de").value || null, p_ate: $("ate").value || null });
+  if (!atual()) return;
+  if (error) {
+    const msg = `<tr><td>Erro ao carregar o TACoS: ${esc(error.message)}</td></tr>`;
+    ["t-tacos", "t-tacos-mes", "t-ads-tacos"].forEach((id) => { $(id).innerHTML = msg; });
+    $("cn-ads-kpis").innerHTML = "";
+    return;
+  }
+  TACOS.dados = data;
+  if (window.ABA === "canal") renderTacosCanal(); else renderTacosPainel();
+}
+const tacosVar = (a, b) => {
+  if (a == null || b == null) return "";
+  const d = (a - b) * 100;
+  if (Math.abs(d) < 0.05) return '<span class="vs">igual ao período anterior</span>';
+  return `<em class="${d > 0 ? "desce" : "sobe"}">${d > 0 ? "▲" : "▼"} ${Math.abs(d).toFixed(1).replace(".", ",")} p.p.</em><span class="vs"> vs anterior</span>`;
+};
+const LANCAR_TT = '<a href="#" class="mini-link" data-lancar-tt>lançar ›</a>';
+function ligarLancarTt(raiz) {
+  raiz.querySelectorAll("[data-lancar-tt]").forEach((x) => x.addEventListener("click", (e) => { e.preventDefault(); trocarAba("lanc"); $("tt-mes").scrollIntoView({ behavior: "smooth", block: "center" }); }));
+}
+function tacosNota(d) {
+  const est = (d.canais || []).filter((c) => c.estimado).map((c) => c.canal);
+  return `${(d.total?.sem_gasto || []).length ? ` <b>${esc(d.total.sem_gasto.join(", "))}</b> está fora do total porque não tem gasto lançado neste período.` : ""}`
+    + `${est.length ? ` Em ${esc(est.join(" e "))}, parte do gasto é o valor do mês dividido pelos dias (estimativa).` : ""}`;
+}
+function renderTacosPainel() {
+  const d = TACOS.dados, T = d.total || {}, C = d.canais || [];
+  $("tacos-nota").innerHTML = `TACoS = investimento em anúncios ÷ todo o faturamento do canal. Quanto menor, menos a venda depende de anúncio.${tacosNota(d)}`;
+  $("t-tacos").innerHTML = `<tr><th>Canal</th><th class="num">Investimento</th><th class="num">Faturamento</th><th class="num">ACoS</th><th class="num">TACoS</th></tr>` + C.map((c) =>
+    `<tr><td><span class="bola" style="background:${cor(c.canal)};box-shadow:0 0 8px ${cor(c.canal)}"></span><a href="#" class="mini-link" data-ads-ir="${esc(c.canal)}">${esc(c.canal)}</a></td>
+      <td class="num">${c.gasto == null ? (c.canal === "TikTok Shop" ? LANCAR_TT : "—") : brl(c.gasto)}</td><td class="num">${brl(c.fat)}</td><td class="num">${pctFmt(c.acos)}</td>
+      <td class="num"><b>${pctFmt(c.tacos)}</b><small>${tacosVar(c.tacos, c.tacos_ant)}</small></td></tr>`).join("")
+    + `<tr class="total"><td><b>Total</b></td><td class="num"><b>${brl(T.gasto)}</b></td><td class="num"><b>${brl(T.fat)}</b></td><td></td><td class="num"><b>${pctFmt(T.tacos)}</b><small>${tacosVar(T.tacos, T.tacos_ant)}</small></td></tr>`;
+  $("t-tacos").querySelectorAll("[data-ads-ir]").forEach((x) => x.addEventListener("click", (e) => { e.preventDefault(); CN.sub[x.dataset.adsIr] = "ads"; trocarAba("canal", x.dataset.adsIr); }));
+  $("t-tacos-mes").innerHTML = `<tr><th>Mês</th>${C.map((c) => `<th class="num">${esc(c.canal.replace("Mercado Livre", "ML").replace(" Shop", ""))}</th>`).join("")}<th class="num">Total</th></tr>`
+    + (d.meses || []).slice().reverse().map((m) => `<tr><td>${mesRot(m.mes)}</td>${C.map((c) => `<td class="num">${pctFmt(m.canais[c.canal]?.tacos)}</td>`).join("")}
+      <td class="num"><b>${pctFmt(m.tacos)}</b><small>${brl(m.gasto)}</small></td></tr>`).join("");
+  ligarLancarTt($("t-tacos"));
+}
+function renderTacosCanal() {
+  const d = TACOS.dados, T = d.total || {}, c = (d.canais || []).find((x) => x.canal === CN.canal) || {}, tt = CN.canal === "TikTok Shop";
+  const kpi = (rot, val, sub) => `<div class="card kpi"><span class="rot">${rot}</span><b>${val}</b><small>${sub}</small></div>`;
+  const semGasto = c.gasto == null;
+  $("cn-ads-kpis").innerHTML =
+      kpi("Investimento em Ads no período", semGasto ? "—" : brl(c.gasto), semGasto ? (tt ? `sem gasto lançado · ${LANCAR_TT}` : "sem dados no período") : c.estimado ? "parte estimada pelo valor do mês" : `${adsVar(c.gasto, c.gasto_ant, true)} <span class="vs">vs período anterior</span>`)
+    + kpi("TACoS do canal", pctFmt(c.tacos), tacosVar(c.tacos, c.tacos_ant) || "investimento ÷ faturamento do canal")
+    + kpi("ACoS", pctFmt(c.acos), c.acos == null ? "sem vendas por anúncio informadas" : `${brl(c.vendas)} vendidos pelos anúncios`)
+    + kpi("TACoS de todos os canais", pctFmt(T.tacos), tacosVar(T.tacos, T.tacos_ant) || `${brl(T.gasto)} investidos`);
+  $("ads-tacos-nota").innerHTML = tt ? `O TikTok ainda não tem integração. Lance o gasto de cada mês em <b>Lançamentos → Ads do TikTok por mês</b> e o TACoS aparece aqui. ${LANCAR_TT}`
+    : `Investimento do mês ÷ faturamento do mês neste canal.${c.estimado ? " Parte do gasto é o valor do mês dividido pelos dias (estimativa)." : ""}`;
+  $("t-ads-tacos").innerHTML = `<tr><th>Mês</th><th class="num">Investimento</th><th class="num">Faturamento do canal</th><th class="num">TACoS do canal</th><th class="num">TACoS de todos os canais</th></tr>`
+    + (d.meses || []).slice().reverse().map((m) => { const x = m.canais[CN.canal] || {}; return `<tr><td>${mesRot(m.mes)}</td><td class="num">${x.gasto == null ? '<span class="pend">sem lançamento</span>' : brl(x.gasto)}</td>
+      <td class="num">${brl(x.fat)}</td><td class="num"><b>${pctFmt(x.tacos)}</b></td><td class="num">${pctFmt(m.tacos)}</td></tr>`; }).join("");
+  ligarLancarTt($("aba-canal"));
 }
 
 const TERMO_FILTROS = { "": "Todos", negativar: "Negativar", baixar: "Baixar lance", promover: "Promover", palavra: "Palavras", asin: "Páginas de produto (ASIN)" };
@@ -843,7 +942,7 @@ const adsVar = (a, b, inverso) => {
 function adsFiltrar(L) {
   const f = ADS.filtro, q = ADS.busca.trim().toLowerCase();
   return L.filter((s) => {
-    if (q && ![s.sku, s.asin, s.nome, s.campanhas].some((x) => String(x || "").toLowerCase().includes(q))) return false;
+    if (q && ![s.sku, s.asin, s.item_id, s.nome, s.campanhas].some((x) => String(x || "").toLowerCase().includes(q))) return false;
     if (f === "prejuizo") return s.lucro != null && s.lucro < 0;
     if (f === "acima") return s.acos != null && s.mc != null && s.acos > s.mc;
     if (f === "semvenda") return Number(s.gasto) > 0 && !Number(s.vendas);
@@ -852,18 +951,19 @@ function adsFiltrar(L) {
   });
 }
 
+const adsRot = (s) => s.sku || s.nome || s.item_id;
 function renderAds() {
   const d = ADS.dados; if (!d) return;
-  const K = d.kpis || {}, A = K.ant || {};
+  const K = d.kpis || {}, A = K.ant || {}, nome = adsCfg().nome;
   const kpi = (rot, val, sub, cls = "") => `<div class="card kpi ${cls}"><span class="rot">${rot}</span><b>${val}</b><small>${sub}</small></div>`;
   const vsAnt = "<span class='vs'> vs período anterior</span>";
   $("ads-kpis").innerHTML =
       kpi("Investimento", brl(K.gasto), `${adsVar(K.gasto, A.gasto, true)}${A.gasto ? vsAnt : ""}`, "destaque")
     + kpi("Vendas pelos anúncios", brl(K.vendas), `ROAS ${K.roas != null ? String(K.roas).replace(".", ",") : "—"} · ${int(K.pedidos)} pedidos ${adsVar(K.vendas, A.vendas)}`)
-    + kpi("ACoS", adsAcos(K.acos, K.mc_amazon), `máximo ${pctFmt(K.mc_amazon)} (margem antes de Ads) ${A.acos != null ? `· antes ${pctFmt(A.acos)}` : ""}`)
-    + kpi("TACoS", pctFmt(K.tacos), `${pctFmt(K.pct_vendas_ads)} das vendas Amazon vieram de anúncio ${A.tacos != null ? `· antes ${pctFmt(A.tacos)}` : ""}`)
-    + kpi("Margem Amazon depois dos Ads", `<span class="${Number(K.margem_apos_ads) < 0 ? "desce" : "sobe"}">${pctFmt(K.mc_apos_ads)}</span>`,
-        `${brl(K.margem_apos_ads)} · antes dos Ads ${pctFmt(K.mc_amazon)} (${brl(K.margem_amazon)}) sobre ${brl(K.fat_amazon)}`);
+    + kpi("ACoS", adsAcos(K.acos, K.mc_canal), `máximo ${pctFmt(K.mc_canal)} (margem antes de Ads) ${A.acos != null ? `· antes ${pctFmt(A.acos)}` : ""}`)
+    + kpi("TACoS", pctFmt(K.tacos), `${pctFmt(K.pct_vendas_ads)} das vendas ${nome} vieram de anúncio ${A.tacos != null ? `· antes ${pctFmt(A.tacos)}` : ""}`)
+    + kpi(`Margem ${nome} depois dos Ads`, `<span class="${Number(K.margem_apos_ads) < 0 ? "desce" : "sobe"}">${pctFmt(K.mc_apos_ads)}</span>`,
+        `${brl(K.margem_apos_ads)} · antes dos Ads ${pctFmt(K.mc_canal)} (${brl(K.margem_canal)}) sobre ${brl(K.fat_canal)}`);
   $("ads-kpis2").innerHTML =
       kpi("Impressões", int(K.impressoes), `${adsVar(K.impressoes, A.impressoes)}${A.impressoes ? vsAnt : ""}`)
     + kpi("Cliques", int(K.cliques), `CTR ${pctFmt(K.ctr)} ${adsVar(K.cliques, A.cliques)}`)
@@ -876,36 +976,36 @@ function renderAds() {
   const S = d.skus || [], acoes = [];
   const prej = S.filter((s) => s.lucro != null && s.lucro < -10).sort((a, b) => a.lucro - b.lucro);
   if (prej.length) acoes.push({ nivel: "r", titulo: `${int(prej.length)} anúncio${prej.length > 1 ? "s" : ""} dando prejuízo (${brl(prej.reduce((s, x) => s + Number(x.lucro), 0))})`,
-    detalhe: prej.slice(0, 4).map((s) => `${s.sku} ACoS ${pctFmt(s.acos)} × máx. ${pctFmt(s.mc)}`).join(" · ") + " — baixar lance ou pausar", f: "prejuizo" });
+    detalhe: prej.slice(0, 4).map((s) => s.acos == null ? `${adsRot(s)} sem venda` : `${adsRot(s)} ACoS ${pctFmt(s.acos)} × máx. ${pctFmt(s.mc)}`).join(" · ") + " — baixar lance ou pausar", f: "prejuizo" });
   const sem = S.filter((s) => Number(s.gasto) >= 20 && !Number(s.vendas));
   if (sem.length) acoes.push({ nivel: "r", titulo: `${int(sem.length)} anúncio${sem.length > 1 ? "s" : ""} gastando sem vender (${brl(sem.reduce((s, x) => s + Number(x.gasto), 0))})`,
-    detalhe: sem.slice(0, 5).map((s) => s.sku).join(", ") + " — pausar ou rever página/preço", f: "semvenda" });
+    detalhe: sem.slice(0, 5).map(adsRot).join(", ") + " — pausar ou rever página/preço", f: "semvenda" });
   const caro = S.filter((s) => Number(s.cliques) >= 50 && s.conv != null && s.conv < 0.05 && Number(s.vendas));
   if (caro.length) acoes.push({ nivel: "a", titulo: `${int(caro.length)} anúncio${caro.length > 1 ? "s" : ""} com muitos cliques e pouca conversão (abaixo de 5%)`,
-    detalhe: caro.slice(0, 4).map((s) => `${s.sku} ${pctFmt(s.conv)}`).join(" · ") + " — conferir preço, fotos e avaliações", f: "" });
+    detalhe: caro.slice(0, 4).map((s) => `${adsRot(s)} ${pctFmt(s.conv)}`).join(" · ") + " — conferir preço, fotos e avaliações", f: "" });
   const bons = S.filter((s) => s.lucro != null && s.lucro > 30 && s.mc != null && s.acos != null && s.acos < s.mc * 0.5).sort((a, b) => b.lucro - a.lucro);
   if (bons.length) acoes.push({ nivel: "n", titulo: `${int(bons.length)} anúncio${bons.length > 1 ? "s" : ""} com folga para investir mais`,
-    detalhe: bons.slice(0, 4).map((s) => `${s.sku} ACoS ${pctFmt(s.acos)} × máx. ${pctFmt(s.mc)}`).join(" · ") + " — subir orçamento/lance", f: "bons" });
+    detalhe: bons.slice(0, 4).map((s) => `${adsRot(s)} ACoS ${pctFmt(s.acos)} × máx. ${pctFmt(s.mc)}`).join(" · ") + " — subir orçamento/lance", f: "bons" });
   const semMc = S.filter((s) => s.mc == null && Number(s.gasto) > 0);
-  if (semMc.length) acoes.push({ nivel: "n", titulo: `${int(semMc.length)} anúncio${semMc.length > 1 ? "s" : ""} sem margem calculada`, detalhe: "sem vendas lançadas pela Amazon nos últimos 90 dias: o lucro não pode ser estimado", f: "" });
+  if (semMc.length) acoes.push({ nivel: "n", titulo: `${int(semMc.length)} anúncio${semMc.length > 1 ? "s" : ""} sem margem calculada`, detalhe: "sem vendas com custo e taxas completos nos últimos 90 dias: o lucro não pode ser estimado", f: "" });
   $("ads-acoes").innerHTML = acoes.length ? acoes.map((a, i) => `<button class="acao ${a.nivel}" data-i="${i}"><span class="ponto"></span><span><b>${esc(a.titulo)}</b><small>${esc(a.detalhe)}</small></span><i>›</i></button>`).join("")
     : `<p class="nota">Nenhum alerta nos anúncios deste período. 👍</p>`;
   $("ads-acoes").querySelectorAll("[data-i]").forEach((b) => b.addEventListener("click", () => {
     ADS.filtro = acoes[b.dataset.i].f; renderAdsSkus(); $("ads-sku-tit").scrollIntoView({ behavior: "smooth", block: "start" });
   }));
   const cont = document.querySelector(`#cn-subabas [data-cont="ads"]`);
-  if (cont) { const n = prej.length + sem.length; cont.textContent = n; cont.classList.toggle("hidden", !n); cont.classList.add("r"); }
+  if (cont) { const n = new Set([...prej, ...sem]).size; cont.textContent = n; cont.classList.toggle("hidden", !n); cont.classList.add("r"); }
 
   // campanhas e grupos
   const cab = (prim, extra = "") => `<tr><th>${prim}</th>${extra}<th class="num">Investimento</th><th class="num">Vendas ads</th><th class="num">ACoS</th><th class="num">ROAS</th>
     <th class="num">Impressões</th><th class="num">Cliques</th><th class="num">CPC</th><th class="num">Conversão</th><th class="num">Pedidos</th><th class="num">Lucro est.</th></tr>`;
-  const cels = (x) => `<td class="num">${brl(x.gasto)}</td><td class="num">${brl(x.vendas)}</td><td class="num">${adsAcos(x.acos, K.mc_amazon)}</td>
+  const cels = (x) => `<td class="num">${brl(x.gasto)}</td><td class="num">${brl(x.vendas)}</td><td class="num">${adsAcos(x.acos, x.mc != null ? x.mc : K.mc_canal)}</td>
     <td class="num">${x.roas != null ? String(x.roas).replace(".", ",") : "—"}</td><td class="num">${int(x.impressoes)}</td>
     <td class="num">${int(x.cliques)}<small>CTR ${pctFmt(x.ctr)}</small></td><td class="num">${x.cpc != null ? brl(x.cpc) : "—"}</td>
     <td class="num">${pctFmt(x.conv)}</td><td class="num">${int(x.pedidos)}</td><td class="num">${adsLucro(x.lucro)}</td>`;
   const C = d.campanhas || [];
   $("t-ads-camp").innerHTML = cab("Campanha", '<th class="num">Anúncios</th>') + (C.length ? C.map((c) =>
-    `<tr><td><b>${esc(c.campanha)}</b><small>${int(c.grupos)} grupo${c.grupos > 1 ? "s" : ""}</small></td><td class="num">${int(c.skus)}</td>${cels(c)}</tr>`).join("")
+    `<tr><td><b>${esc(c.campanha)}</b><small>${c.grupos != null ? `${int(c.grupos)} grupo${c.grupos > 1 ? "s" : ""}` : `${ADS_STATUS[c.status] || esc(c.status || "")}${c.acos_alvo ? ` · ACoS alvo ${String(c.acos_alvo).replace(".", ",")}%` : ""}`}</small></td><td class="num">${int(c.skus)}</td>${cels(c)}</tr>`).join("")
     : `<tr><td colspan="12">Sem campanhas com gasto no período.</td></tr>`);
   const G = d.grupos || [];
   $("t-ads-grupo").innerHTML = cab("Grupo", '<th>Campanha</th><th class="num">Anúncios</th>') + (G.length ? G.map((g) =>
@@ -924,10 +1024,10 @@ function renderAdsSkus() {
     `<button class="chip${ADS.filtro === k ? " ativo" : ""}" data-k="${k}">${v} <small>${int(contagem[k])}</small></button>`).join("");
   $("ads-filtro").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { ADS.filtro = b.dataset.k; renderAdsSkus(); }));
   const L = adsFiltrar(S);
-  $("ads-sku-tit").textContent = `Anúncios (por SKU) · ${int(L.length)} de ${int(S.length)}`;
+  $("ads-sku-tit").textContent = `Anúncios${CN.canal === "Amazon" ? " (por SKU)" : ""} · ${int(L.length)} de ${int(S.length)}`;
   $("t-ads-sku").innerHTML = `<tr><th>Anúncio</th><th class="num">Investimento</th><th class="num">Vendas ads</th><th class="num">ACoS<br><small>máximo</small></th><th class="num">ROAS</th>
-      <th class="num">Cliques</th><th class="num">CPC</th><th class="num">Conversão</th><th class="num">Pedidos</th><th class="num">Lucro est.</th><th class="num">TACoS<br><small>do SKU</small></th></tr>` +
-    (L.length ? L.map((s) => `<tr><td class="prod">${esc(s.nome || s.sku)}<small>${esc(s.sku)} · <a class="mini-link" href="https://www.amazon.com.br/dp/${encodeURIComponent(s.asin || "")}" target="_blank" rel="noopener">${esc(s.asin || "")} ↗</a> · ${esc(s.campanhas || "")}</small></td>
+      <th class="num">Cliques</th><th class="num">CPC</th><th class="num">Conversão</th><th class="num">Pedidos</th><th class="num">Lucro est.</th><th class="num">TACoS<br><small>${CN.canal === "Amazon" ? "do SKU" : "do anúncio"}</small></th></tr>` +
+    (L.length ? L.map((s) => `<tr><td class="prod">${esc(s.nome || s.sku)}<small>${s.sku ? esc(s.sku) + " · " : ""}${adsLink(s)}${esc(s.campanhas || "")}</small></td>
       <td class="num">${brl(s.gasto)}</td><td class="num">${brl(s.vendas)}</td>
       <td class="num">${adsAcos(s.acos, s.mc)}<small>${s.mc != null ? pctFmt(s.mc) : "sem margem"}</small></td>
       <td class="num">${s.roas != null ? String(s.roas).replace(".", ",") : "—"}</td>
@@ -946,7 +1046,7 @@ function adsGrafico() {
     data: { labels: S.map((x) => x.dia.slice(8, 10) + "/" + x.dia.slice(5, 7)), datasets: [
       { type: "bar", label: "Investimento", data: S.map((x) => Number(x.gasto)), backgroundColor: "#f59e0b", borderRadius: 3, yAxisID: "y1", order: 2 },
       { type: "line", label: "Vendas pelos anúncios", data: S.map((x) => Number(x.vendas)), borderColor: "#38bdf8", backgroundColor: "#38bdf8", tension: 0.25, yAxisID: "y", order: 1 },
-      { type: "line", label: "Faturamento Amazon (total)", data: S.map((x) => Number(x.fat_amazon)), borderColor: "#a78bfa", backgroundColor: "#a78bfa", borderDash: [5, 4], tension: 0.25, yAxisID: "y", order: 1 },
+      { type: "line", label: `Faturamento ${adsCfg().nome} (total)`, data: S.map((x) => Number(x.fat_canal)), borderColor: "#a78bfa", backgroundColor: "#a78bfa", borderDash: [5, 4], tension: 0.25, yAxisID: "y", order: 1 },
     ] },
     options: { maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
       plugins: { legend: { position: "bottom", labels: { boxWidth: 10, boxHeight: 10 } },
@@ -962,12 +1062,12 @@ function adsGrafico() {
 $("ads-csv").addEventListener("click", () => {
   const d = ADS.dados; if (!d) return;
   const f = (v) => (v == null ? "" : String(Math.round(Number(v) * 10000) / 10000).replace(".", ","));
-  const linhas = [["SKU", "ASIN", "Produto", "Campanhas", "Investimento", "Vendas ads", "ACoS", "ACoS maximo (margem antes de Ads)", "ROAS", "Impressoes", "Cliques", "CTR", "CPC", "Conversao", "Pedidos", "Unidades", "Lucro estimado", "Faturamento total do SKU", "TACoS do SKU"].join(";")]
-    .concat((d.skus || []).map((s) => [s.sku, s.asin, (s.nome || "").replace(/;/g, ","), (s.campanhas || "").replace(/;/g, ","), f(s.gasto), f(s.vendas), f(s.acos), f(s.mc), f(s.roas),
+  const linhas = [["SKU", CN.canal === "Amazon" ? "ASIN" : "Anuncio", "Produto", "Campanhas", "Investimento", "Vendas ads", "ACoS", "ACoS maximo (margem antes de Ads)", "ROAS", "Impressoes", "Cliques", "CTR", "CPC", "Conversao", "Pedidos", "Unidades", "Lucro estimado", "Faturamento total do SKU", "TACoS do SKU"].join(";")]
+    .concat((d.skus || []).map((s) => [s.sku, s.asin || s.item_id, (s.nome || "").replace(/;/g, ","), (s.campanhas || "").replace(/;/g, ","), f(s.gasto), f(s.vendas), f(s.acos), f(s.mc), f(s.roas),
       s.impressoes, s.cliques, f(s.ctr), f(s.cpc), f(s.conv), s.pedidos, s.unidades, f(s.lucro), f(s.fat_total), f(s.tacos)].join(";")));
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["﻿" + linhas.join("\n")], { type: "text/csv;charset=utf-8" }));
-  a.download = `amazon_ads_${d.periodo.de}_${d.periodo.ate}.csv`; a.click();
+  a.download = `${CANAIS[CN.canal].curto}_ads_${d.periodo.de}_${d.periodo.ate}.csv`; a.click();
 });
 
 /* ---------- NF A REGULARIZAR (cancelados com NF e não entregues) ---------- */

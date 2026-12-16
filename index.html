@@ -128,6 +128,19 @@
 
     <div class="grade-2 igual">
       <div class="card">
+        <h2>Publicidade e TACoS por canal</h2>
+        <p class="nota" id="tacos-nota"></p>
+        <div class="rolagem"><table class="tabela" id="t-tacos"></table></div>
+      </div>
+      <div class="card">
+        <h2>TACoS mês a mês</h2>
+        <p class="nota">Investimento do mês ÷ faturamento do mês. O mês atual é parcial. Os Ads de seguidores do Mercado Livre entram só na DRE.</p>
+        <div class="rolagem"><table class="tabela" id="t-tacos-mes"></table></div>
+      </div>
+    </div>
+
+    <div class="grade-2 igual">
+      <div class="card">
         <h2>Produtos mais vendidos</h2>
         <div class="rolagem"><table class="tabela" id="t-top"></table></div>
       </div>
@@ -378,6 +391,7 @@
 
     <section class="cn-sec" data-sec="geral">
       <div class="kpis kpis-5" id="cn-kpis"></div>
+      <div class="kpis kpis-4" id="cn-ads-kpis"></div>
       <div class="grid-2 cn-grid">
         <div class="card"><h2>Faturamento — últimos 30 dias</h2><div class="grafico"><canvas id="g-cn"></canvas></div></div>
         <div class="card"><h2>Ações de hoje</h2><div id="cn-acoes-resumo" class="acoes-lista"></div></div>
@@ -393,29 +407,34 @@
     </section>
 
     <section class="cn-sec hidden" data-sec="ads">
-      <div class="card">
+      <div class="card" data-ads-so="Amazon|Mercado Livre|Shopee">
         <div class="linha-titulo">
-          <h2>Publicidade na Amazon · Sponsored Products</h2>
+          <h2 id="ads-titulo">Publicidade</h2>
           <div class="acoes"><span class="nota" id="ads-atual"></span><button id="ads-csv" class="sec">CSV por anúncio</button></div>
         </div>
-        <p class="nota">Segue o período da barra do topo. <b>Vendas pelos anúncios</b> = vendas que a Amazon atribui ao anúncio até 7 dias depois do clique (por isso os últimos 7 dias ainda podem subir). <b>ACoS</b> = investimento ÷ vendas dos anúncios. <b>TACoS</b> = investimento ÷ todo o faturamento da Amazon no período. <b>ACoS máximo</b> = margem do produto antes da publicidade (últimos 90 dias): acima dele o anúncio dá prejuízo. <b>Lucro do anúncio</b> = vendas dos anúncios × essa margem − investimento (estimativa).</p>
+        <p class="nota" id="ads-nota"></p>
       </div>
-      <div class="kpis kpis-5" id="ads-kpis"></div>
-      <div class="kpis kpis-5" id="ads-kpis2"></div>
-      <div class="grid-2 cn-grid">
+      <div class="kpis kpis-5" id="ads-kpis" data-ads-so="Amazon|Mercado Livre|Shopee"></div>
+      <div class="kpis kpis-5" id="ads-kpis2" data-ads-so="Amazon|Mercado Livre|Shopee"></div>
+      <div class="grid-2 cn-grid" data-ads-so="Amazon|Mercado Livre|Shopee">
         <div class="card"><h2>Investimento e vendas por dia</h2><div class="grafico"><canvas id="g-ads"></canvas></div></div>
-        <div class="card"><h2>O que fazer</h2><p class="nota">Pelos números do período. Ajuste no Amazon Ads (Campaign Manager).</p><div id="ads-acoes" class="acoes-lista"></div></div>
+        <div class="card"><h2>O que fazer</h2><p class="nota" id="ads-onde"></p><div id="ads-acoes" class="acoes-lista"></div></div>
       </div>
       <div class="card">
+        <h2>TACoS mês a mês</h2>
+        <p class="nota" id="ads-tacos-nota"></p>
+        <div class="rolagem baixa"><table class="tabela" id="t-ads-tacos"></table></div>
+      </div>
+      <div class="card" data-ads-so="Amazon|Mercado Livre|Shopee">
         <h2>Campanhas</h2>
         <div class="rolagem"><table class="tabela" id="t-ads-camp"></table></div>
       </div>
-      <div class="card">
+      <div class="card" data-ads-so="Amazon|Mercado Livre|Shopee">
         <div class="linha-titulo"><h2 id="ads-sku-tit">Anúncios (por SKU)</h2>
-          <div class="acoes"><div class="chips" id="ads-filtro"></div><input id="ads-busca" placeholder="Buscar SKU, ASIN ou produto…"></div></div>
+          <div class="acoes"><div class="chips" id="ads-filtro"></div><input id="ads-busca" placeholder="Buscar SKU, anúncio ou produto…"></div></div>
         <div class="rolagem alta"><table class="tabela" id="t-ads-sku"></table></div>
       </div>
-      <div class="card" id="ads-termos-card">
+      <div class="card" id="ads-termos-card" data-ads-so="Amazon">
         <div class="linha-titulo"><h2 id="ads-termos-tit">Termos de busca</h2>
           <div class="acoes"><input id="ads-termos-busca" placeholder="Buscar termo…"><button id="ads-termos-csv" class="sec">CSV dos termos</button></div></div>
         <p class="nota">O que o comprador pesquisou (ou a página de produto, quando aparece um ASIN como B0…) que fez seu anúncio aparecer. <b>Negativar</b> = gastou R$ 15 ou mais, ou teve 15 cliques ou mais, sem nenhuma venda: adicione como palavra-chave negativa na campanha. <b>Baixar lance</b> = vende, mas com ACoS acima de 1,3× a margem da Amazon. <b>Promover</b> = 2 vendas ou mais com ACoS abaixo de 60% da margem: vale criar como palavra-chave exata com lance próprio.</p>
@@ -423,7 +442,7 @@
         <div class="chips" id="ads-termos-filtro"></div>
         <div class="rolagem alta"><table class="tabela" id="t-ads-termos"></table></div>
       </div>
-      <div class="card">
+      <div class="card" data-ads-so="Amazon">
         <h2>Grupos de anúncios</h2>
         <div class="rolagem baixa"><table class="tabela" id="t-ads-grupo"></table></div>
       </div>
