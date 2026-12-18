@@ -27,7 +27,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 let graficos = {}, corCanal = {}, timer = null;
 
 Chart.defaults.color = "#8a96b8";
-Chart.defaults.font.family = "Inter";
+Chart.defaults.font.family = getComputedStyle(document.documentElement).getPropertyValue("--fonte").trim() || "Inter, sans-serif";
 Chart.defaults.borderColor = "rgba(120,160,255,.08)";
 
 // cor fixa por canal (pedido do Lucas, 16/12); o ML fora do Full usa um amarelo mais claro para separar no gráfico
