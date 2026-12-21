@@ -815,10 +815,186 @@ async function adsCarregar(atual) {
   if (error) return ($("ads-kpis").innerHTML = `<div class="card kpi"><span class="rot">Erro</span><small>${esc(error.message)}</small></div>`);
   ADS.dados = adsPadronizar(data); renderAds();
   if (canal !== "Amazon") return;
+  await gerCarregar(atual);
+  if (!atual()) return;
   const t = await sb.rpc("amz_ads_termos_painel", per);
   if (!atual()) return;
   ADS.termos = t.error ? { erro: t.error.message } : t.data; renderTermos();
 }
+
+/* ---------- GERENCIAR ANÚNCIOS DA AMAZON (aprovar, aplicar, desfazer) ---------- */
+const GER = { dados: null, aba: "campanhas", espera: null };
+const GER_ABAS = { campanhas: "Campanhas e orçamento", lances: "Lances", negativas: "Negativas", historico: "Histórico" };
+const GER_ST = { proposta: ["aguardando você", "a"], aprovada: ["na fila", "a"], aplicando: ["aplicando", "a"], aplicada: ["aplicada", "v"], recusada: ["recusada", "n"], erro: ["não aplicada", "r"] };
+const gerAtivo = (x) => x.estado === "ENABLED";
+const gerItens = (...tipos) => (GER.dados?.itens || []).filter((x) => tipos.includes(x.tipo));
+const gerAndando = () => (GER.dados?.mudancas || []).some((m) => m.status === "aprovada" || m.status === "aplicando");
+const gerNome = (x) => x.tipo === "grupo" ? "Lance padrão do grupo" : x.tipo === "palavra" ? `"${x.nome}"` : x.nome;
+
+async function gerCarregar(atual = () => CN.canal === "Amazon") {
+  const { data, error } = await sb.rpc("amz_ads_gestao", { p_de: $("de").value || null, p_ate: $("ate").value || null });
+  if (!atual()) return;
+  if (error) { GER.dados = null; $("ads-ger-abas").innerHTML = ""; $("t-ads-ger").innerHTML = `<tr><td>Erro: ${esc(error.message)}</td></tr>`; return; }
+  GER.dados = data; renderGer();
+  if (ADS.dados) renderAdsSkus();
+  if (ADS.termos) renderTermos();
+}
+// enquanto houver mudança na fila, confere a cada 5 s (até 5 min)
+function gerAcompanhar(vezes = 60) {
+  clearTimeout(GER.espera);
+  if (vezes <= 0 || CN.canal !== "Amazon") return;
+  GER.espera = setTimeout(async () => { await gerCarregar(); if (gerAndando()) gerAcompanhar(vezes - 1); }, 5000);
+}
+function gerMsg(txt, erro) { $("ads-ger-msg").innerHTML = txt ? `<p class="nota ${erro ? "desce" : "sobe"}">${esc(txt)}</p>` : ""; }
+
+function renderGer() {
+  const d = GER.dados; if (!d) return;
+  const adm = window.EH_ADMIN, M = d.mudancas || [], P = M.filter((m) => m.status === "proposta");
+  $("ads-ger-lido").textContent = d.lido_em ? "lido da Amazon em " + dataHoraBr(d.lido_em) : "ainda não lido da Amazon";
+  $("ads-ger-prop").innerHTML = P.length ? `<h3>Aguardando a sua aprovação · ${int(P.length)}</h3><div class="rolagem"><table class="tabela">` + P.map((m) =>
+    `<tr data-id="${m.id}"><td class="prod">${esc(m.descricao)}<small>${esc(m.motivo || "")}</small></td>
+      <td class="num">${adm ? `<button class="mini" data-sim>Aprovar</button> <button class="mini sec" data-nao>Recusar</button>` : ""}</td></tr>`).join("") + "</table></div>" : "";
+  $("ads-ger-prop").querySelectorAll("tr[data-id]").forEach((tr) => {
+    tr.querySelector("[data-sim]")?.addEventListener("click", () => gerDecidir(tr, true));
+    tr.querySelector("[data-nao]")?.addEventListener("click", () => gerDecidir(tr, false));
+  });
+  $("ads-ger-abas").innerHTML = Object.entries(GER_ABAS).map(([k, v]) => `<button class="chip${GER.aba === k ? " ativo" : ""}" data-k="${k}">${v}</button>`).join("");
+  $("ads-ger-abas").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { GER.aba = b.dataset.k; renderGer(); }));
+
+  const est = (x) => `<span class="selo ${gerAtivo(x) ? "v" : "n"}">${gerAtivo(x) ? "ativo" : "pausado"}</span>`;
+  const bt = (x, acao, rot, sec) => `<button class="mini ${sec ? "sec" : ""}" data-acao="${acao}" data-tipo="${x.tipo}" data-id="${esc(x.id)}">${rot}</button>`;
+  const liga = (x) => bt(x, gerAtivo(x) ? "pausar" : "ativar", gerAtivo(x) ? "Pausar" : "Ativar", true);
+  let html = "";
+  if (GER.aba === "campanhas") {
+    const C = gerItens("campanha"), tot = C.filter(gerAtivo).reduce((s, x) => s + Number(x.valor || 0), 0);
+    html = `<tr><th>Campanha</th><th>Tipo</th><th>Situação</th><th class="num">Orçamento por dia</th><th></th></tr>` + C.map((x) =>
+      `<tr><td><b>${esc(x.nome)}</b><small>${int(gerItens("anuncio").filter((a) => a.campanha_id === x.id && gerAtivo(a)).length)} anúncio(s) ativo(s)</small></td>
+        <td>${x.dados?.segmentacao === "AUTO" ? "Automática" : "Manual"}</td><td>${est(x)}</td><td class="num"><b>${brl(x.valor)}</b></td>
+        <td class="num">${adm ? bt(x, "orcamento", "Mudar orçamento") + " " + liga(x) : ""}</td></tr>`).join("")
+      + `<tr class="total"><td colspan="3"><b>Total das ativas</b><small>teto da trava: ${brl(d.limites.orcamento_total_dia)} por dia</small></td><td class="num"><b>${brl(tot)}</b></td><td></td></tr>`;
+  } else if (GER.aba === "lances") {
+    const L = [...gerItens("grupo"), ...gerItens("palavra", "segmento")].filter((x) => x.campanha_estado === "ENABLED");
+    html = `<tr><th>Onde o lance vale</th><th>Situação</th><th class="num">Lance</th><th class="num">Investimento</th><th class="num">Vendas ads</th><th class="num">ACoS</th><th class="num">Cliques</th><th></th></tr>` + L.map((x) => {
+      const n = x.tipo === "grupo" ? gerItens("anuncio").filter((a) => a.grupo_id === x.id && gerAtivo(a)).length : 0;
+      return `<tr><td class="prod">${esc(gerNome(x))}<small>${esc(x.campanha || "")}${x.tipo === "grupo" ? ` · vale para ${int(n)} anúncio(s) e para quem não tem lance próprio` : ""}</small></td>
+        <td>${est(x)}</td><td class="num"><b>${brl(x.valor)}</b>${x.do_grupo ? "<small>usa o do grupo</small>" : ""}</td>
+        <td class="num">${x.gasto != null ? brl(x.gasto) : "—"}</td><td class="num">${x.vendas != null ? brl(x.vendas) : "—"}</td>
+        <td class="num">${adsAcos(Number(x.vendas) ? x.gasto / x.vendas : null, ADS.dados?.kpis?.mc_canal)}</td><td class="num">${x.cliques != null ? int(x.cliques) : "—"}</td>
+        <td class="num">${adm ? bt(x, "lance", "Mudar lance") + (x.tipo === "grupo" ? "" : " " + liga(x)) : ""}</td></tr>`; }).join("");
+  } else if (GER.aba === "negativas") {
+    const N = gerItens("neg_camp_palavra", "neg_camp_produto", "neg_grupo_palavra", "neg_grupo_produto");
+    html = `<tr><th>Termo ou produto bloqueado</th><th>Campanha</th><th>Tipo</th></tr>` + (N.length ? N.map((x) =>
+      `<tr><td><b>${esc(String(x.nome || "").replace("ASIN_SAME_AS: ", "página do produto "))}</b></td><td>${esc(x.campanha || "")}</td><td>${x.dados?.correspondencia === "NEGATIVE_PHRASE" ? "frase" : "exata"}</td></tr>`).join("")
+      : `<tr><td colspan="3">Nenhum termo negativado. Para negativar, use o botão na tabela "Termos de busca", mais abaixo.</td></tr>`);
+  } else {
+    const H = M.filter((m) => m.status !== "proposta");
+    html = `<tr><th>Mudança</th><th>Situação</th><th>Quando</th><th></th></tr>` + (H.length ? H.map((m) => `<tr><td class="prod">${esc(m.descricao)}<small>${esc(m.motivo || "")}</small>${m.erro ? `<small class="desce">${esc(m.erro)}</small>` : ""}</td>
+      <td><span class="selo ${GER_ST[m.status][1]}">${GER_ST[m.status][0]}</span>${m.desfeita ? "<small>desfeita</small>" : ""}</td>
+      <td>${dataHoraBr(m.aplicado_em || m.decidido_em || m.criado_em)}<small>${esc(m.decidido_por || m.criado_por || "")}</small></td>
+      <td class="num">${adm && m.status === "aplicada" && !m.desfeita && m.acao !== "remover_negativa" ? `<button class="mini sec" data-desf="${m.id}">Desfazer</button>` : ""}</td></tr>`).join("")
+      : `<tr><td colspan="4">Nenhuma mudança feita por aqui ainda.</td></tr>`);
+  }
+  $("t-ads-ger").innerHTML = html;
+  $("t-ads-ger").querySelectorAll("[data-acao]").forEach((b) => b.addEventListener("click", () => gerModal(b.dataset.acao, gerItens(b.dataset.tipo).find((x) => x.id === b.dataset.id))));
+  $("t-ads-ger").querySelectorAll("[data-desf]").forEach((b) => b.addEventListener("click", () => gerDesfazer(b, M.find((m) => m.id === Number(b.dataset.desf)))));
+  if (gerAndando() && !GER.vigiando) { GER.vigiando = true; gerAcompanhar(); }
+  if (!gerAndando()) GER.vigiando = false;
+}
+
+const gerFechar = () => $("modal").classList.add("hidden");
+function gerAbrir(html) { $("modal-corpo").innerHTML = html; $("modal").classList.remove("hidden"); $("modal-corpo").querySelector("[data-cancel]")?.addEventListener("click", gerFechar); }
+async function gerEnviar(botao, pedidos) {
+  botao.disabled = true; botao.textContent = "Enviando…";
+  const erros = [];
+  for (const p of pedidos) { const { error } = await sb.rpc("amz_ads_propor", { ...p, p_aprovar: true }); if (error) erros.push(error.message); }
+  if (erros.length === pedidos.length) { botao.disabled = false; botao.textContent = "Aplicar na Amazon"; $("ger-erro").textContent = erros.join(" · "); await gerCarregar(); return; }
+  gerFechar(); GER.aba = "historico"; await gerCarregar();
+  gerMsg(erros.length ? "Parte foi enviada. Não entrou: " + erros.join(" · ") : "Enviado. Acompanhe no histórico: leva cerca de 1 minuto.", erros.length);
+}
+function gerModal(acao, x) {
+  if (!x) return;
+  const l = GER.dados.limites, onde = x.tipo === "campanha" ? "" : ` · campanha ${x.campanha || "?"}`;
+  const pctL = acao === "orcamento" ? l.orcamento_pct : l.lance_pct, v = Number(x.valor || 0), num = (n) => n.toFixed(2).replace(".", ",");
+  const tit = { pausar: "Pausar", ativar: "Ativar", orcamento: "Mudar orçamento diário", lance: "Mudar lance" }[acao];
+  const campo = acao === "orcamento" || acao === "lance"
+    ? `<label>Novo valor (R$)<input id="ger-valor" inputmode="decimal" value="${num(v)}"></label>
+       <p class="nota">Hoje: <b>${brl(v)}</b>. A trava permite de ${brl(v * (1 - pctL / 100))} a ${brl(v * (1 + pctL / 100))} por vez.${acao === "lance" ? ` Lance máximo: ${brl(l.lance_max)}.` : ` Teto somando as campanhas ativas: ${brl(l.orcamento_total_dia)} por dia.`}</p>` : "";
+  gerAbrir(`<h2>${tit}</h2><p><b>${esc(gerNome(x))}</b><small class="nota">${esc(onde)}</small></p>${campo}
+    <label>Motivo (opcional)<input id="ger-motivo" maxlength="200"></label><p class="desce" id="ger-erro"></p>
+    <div class="acoes"><button data-ok>Aplicar na Amazon</button><button class="sec" data-cancel>Cancelar</button></div>`);
+  $("modal-corpo").querySelector("[data-ok]").addEventListener("click", (e) => {
+    const valor = campo ? parseBR($("ger-valor").value) : null;
+    if (campo && !(valor > 0)) return ($("ger-erro").textContent = "Informe um valor válido.");
+    gerEnviar(e.target, [{ p_acao: acao, p_tipo: x.tipo, p_id: x.id, p_valor: valor, p_motivo: $("ger-motivo").value || null }]);
+  });
+}
+// link dentro da tabela de anúncios
+function gerSku(s) {
+  if (CN.canal !== "Amazon" || !GER.dados || !s.sku) return "";
+  const A = gerItens("anuncio").filter((a) => a.nome === s.sku); if (!A.length) return "";
+  return `${A.some(gerAtivo) ? "" : ` · <span class="alerta">pausado</span>`} · <a href="#" class="mini-link" data-ger-sku="${esc(s.sku)}">${window.EH_ADMIN ? "pausar ou ativar" : "ver campanhas"} ›</a>`;
+}
+function gerModalSku(sku) {
+  const A = gerItens("anuncio").filter((a) => a.nome === sku);
+  gerAbrir(`<h2>Anúncios do ${esc(sku)}</h2><p class="nota">Pausar aqui para só este produto; o resto da campanha continua.</p><table class="tabela">` + A.map((a) =>
+    `<tr><td><b>${esc(a.campanha || "")}</b><small>${a.campanha_estado === "ENABLED" ? "" : "campanha pausada"}</small></td><td><span class="selo ${gerAtivo(a) ? "v" : "n"}">${gerAtivo(a) ? "ativo" : "pausado"}</span></td>
+      <td class="num">${window.EH_ADMIN ? `<button class="mini" data-a="${esc(a.id)}">${gerAtivo(a) ? "Pausar" : "Ativar"}</button>` : ""}</td></tr>`).join("") + `</table><div class="acoes"><button class="sec" data-cancel>Fechar</button></div>`);
+  $("modal-corpo").querySelectorAll("[data-a]").forEach((b) => b.addEventListener("click", () => { const a = A.find((y) => y.id === b.dataset.a); gerModal(gerAtivo(a) ? "pausar" : "ativar", a); }));
+}
+// botão na tabela de termos: só para termo sem venda no período
+function gerTermo(x) {
+  if (!GER.dados || !window.EH_ADMIN || Number(x.pedidos)) return "";
+  const feito = gerItens("neg_camp_palavra", "neg_camp_produto").some((n) => String(n.nome || "").toLowerCase().replace("asin_same_as: ", "") === x.termo);
+  return feito ? ` <small>já negativado</small>` : ` <button class="mini sec" data-neg="${esc(x.termo)}">Negativar</button>`;
+}
+function gerModalNegativar(x) {
+  if (!x) return;
+  const nomes = String(x.campanhas || "").split(" · "), C = gerItens("campanha").filter((c) => nomes.includes(c.nome));
+  if (!C.length) return gerMsg("A campanha desse termo não está mais ativa nem pausada na Amazon.", true);
+  gerAbrir(`<h2>Negativar termo</h2><p><b>${esc(x.asin ? "página do produto " + x.termo.toUpperCase() : x.termo)}</b></p>
+    <p class="nota">Gastou ${brl(x.gasto)} em ${int(x.cliques)} cliques, sem venda no período. Seus anúncios deixam de aparecer ${x.asin ? "nessa página" : "quando pesquisarem exatamente isso"}.</p>
+    ${C.map((c) => `<label class="linha-check"><input type="checkbox" value="${esc(c.id)}" checked> Campanha ${esc(c.nome)}</label>`).join("")}
+    <p class="desce" id="ger-erro"></p><div class="acoes"><button data-ok>Aplicar na Amazon</button><button class="sec" data-cancel>Cancelar</button></div>`);
+  $("modal-corpo").querySelector("[data-ok]").addEventListener("click", (e) => {
+    const ids = [...$("modal-corpo").querySelectorAll("input:checked")].map((i) => i.value);
+    if (!ids.length) return ($("ger-erro").textContent = "Escolha ao menos uma campanha.");
+    gerEnviar(e.target, ids.map((id) => ({ p_acao: "negativar", p_tipo: "campanha", p_id: id, p_texto: x.termo, p_motivo: `${brl(x.gasto)} em ${x.cliques} cliques sem venda` })));
+  });
+}
+async function gerDecidir(tr, sim) {
+  tr.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+  const { error } = await sb.rpc("amz_ads_decidir", { p_id: Number(tr.dataset.id), p_aprovar: sim });
+  await gerCarregar(); gerMsg(error ? error.message : sim ? "Aprovada. Leva cerca de 1 minuto para entrar na Amazon." : "Proposta recusada.", error);
+}
+async function gerDesfazer(b, m) {
+  if (!m || !confirm(`Desfazer esta mudança na Amazon?\n\n${m.descricao}`)) return;
+  b.disabled = true;
+  const { error } = await sb.rpc("amz_ads_desfazer", { p_id: m.id });
+  await gerCarregar(); gerMsg(error ? error.message : "Desfazendo na Amazon. Leva cerca de 1 minuto.", error);
+}
+$("ads-ger-atualizar").addEventListener("click", async () => {
+  const antes = GER.dados?.lido_em, { error } = await sb.rpc("amz_ads_atualizar");
+  if (error) return gerMsg(error.message, true);
+  gerMsg("Lendo as campanhas na Amazon…");
+  for (let i = 0; i < 24 && CN.canal === "Amazon"; i++) {
+    await new Promise((ok) => setTimeout(ok, 5000)); await gerCarregar();
+    if (GER.dados?.lido_em !== antes) return gerMsg("Atualizado.");
+  }
+  gerMsg("A leitura ainda não terminou. Tente de novo em alguns minutos.", true);
+});
+$("ads-ger-travas").addEventListener("click", () => {
+  const l = GER.dados?.limites; if (!l) return;
+  const c = (id, rot, v) => `<label>${rot}<input id="${id}" inputmode="decimal" value="${String(v).replace(".", ",")}"></label>`;
+  gerAbrir(`<h2>Travas de segurança</h2><p class="nota">Uma mudança que passa destes limites é recusada antes de chegar na Amazon.</p>
+    ${c("tr-lp", "Mudança máxima de lance por vez (%)", l.lance_pct)}${c("tr-lm", "Lance máximo (R$)", l.lance_max)}${c("tr-op", "Mudança máxima de orçamento por vez (%)", l.orcamento_pct)}${c("tr-ot", "Teto dos orçamentos ativos somados (R$ por dia)", l.orcamento_total_dia)}
+    <p class="desce" id="ger-erro"></p><div class="acoes"><button data-ok>Salvar</button><button class="sec" data-cancel>Cancelar</button></div>`);
+  $("modal-corpo").querySelector("[data-ok]").addEventListener("click", async () => {
+    const v = (id) => parseBR($(id).value);
+    const { error } = await sb.rpc("amz_ads_limites_salvar", { p_lance_pct: v("tr-lp"), p_lance_max: v("tr-lm"), p_orcamento_pct: v("tr-op"), p_orcamento_total: v("tr-ot") });
+    if (error) return ($("ger-erro").textContent = error.message);
+    gerFechar(); await gerCarregar(); gerMsg("Travas salvas.");
+  });
+});
 
 /* ---------- TACoS de todos os canais (Painel e abas de canal) ---------- */
 const TACOS = { dados: null };
@@ -919,12 +1095,13 @@ function renderTermos() {
     (mostra.length ? mostra.map((x) => `<tr><td class="prod">${x.asin
         ? `página do produto <a class="mini-link" href="https://www.amazon.com.br/dp/${encodeURIComponent(x.termo.toUpperCase())}" target="_blank" rel="noopener">${esc(x.termo.toUpperCase())} ↗</a>`
         : `<b>${esc(x.termo)}</b>`}<small>${esc(x.campanhas || "")}${x.alvos ? " · alvo: " + esc(x.alvos) : ""}${x.corresp ? " · " + esc(x.corresp.toLowerCase()) : ""}</small></td>
-      <td>${x.acao ? `<span class="selo ${TERMO_ACAO[x.acao][1]}">${TERMO_ACAO[x.acao][0]}</span>` : ""}</td>
+      <td>${x.acao ? `<span class="selo ${TERMO_ACAO[x.acao][1]}">${TERMO_ACAO[x.acao][0]}</span>` : ""}${gerTermo(x)}</td>
       <td class="num">${brl(x.gasto)}</td><td class="num">${brl(x.vendas)}</td><td class="num">${adsAcos(x.acos, d.mc_amazon)}</td>
       <td class="num">${int(x.impressoes)}</td><td class="num">${int(x.cliques)}<small>CTR ${pctFmt(x.ctr)}</small></td>
       <td class="num">${x.cpc != null ? brl(x.cpc) : "—"}</td><td class="num">${pctFmt(x.conv)}</td><td class="num">${int(x.pedidos)}</td></tr>`).join("")
       + (L.length > mostra.length ? `<tr><td colspan="10" class="nota">Mostrando os 300 de maior gasto. Use a busca, os filtros ou o CSV para ver todos.</td></tr>` : "")
       : `<tr><td colspan="10">Nenhum termo neste filtro.</td></tr>`);
+  $("t-ads-termos").querySelectorAll("[data-neg]").forEach((b) => b.addEventListener("click", () => gerModalNegativar(mostra.find((x) => x.termo === b.dataset.neg))));
 }
 $("ads-termos-busca").addEventListener("input", (e) => { ADS.termosBusca = e.target.value; renderTermos(); });
 $("ads-termos-csv").addEventListener("click", () => {
@@ -1034,7 +1211,7 @@ function renderAdsSkus() {
   $("ads-sku-tit").textContent = `Anúncios${CN.canal === "Amazon" ? " (por SKU)" : ""} · ${int(L.length)} de ${int(S.length)}`;
   $("t-ads-sku").innerHTML = `<tr><th>Anúncio</th><th class="num">Investimento</th><th class="num">Vendas ads</th><th class="num">ACoS<br><small>máximo</small></th><th class="num">ROAS</th>
       <th class="num">Cliques</th><th class="num">CPC</th><th class="num">Conversão</th><th class="num">Pedidos</th><th class="num">Lucro est.</th><th class="num">TACoS<br><small>${CN.canal === "Amazon" ? "do SKU" : "do anúncio"}</small></th></tr>` +
-    (L.length ? L.map((s) => `<tr><td class="prod">${esc(s.nome || s.sku)}<small>${s.sku ? esc(s.sku) + " · " : ""}${adsLink(s)}${esc(s.campanhas || "")}</small></td>
+    (L.length ? L.map((s) => `<tr><td class="prod">${esc(s.nome || s.sku)}<small>${s.sku ? esc(s.sku) + " · " : ""}${adsLink(s)}${esc(s.campanhas || "")}${gerSku(s)}</small></td>
       <td class="num">${brl(s.gasto)}</td><td class="num">${brl(s.vendas)}</td>
       <td class="num">${adsAcos(s.acos, s.mc)}<small>${s.mc != null ? pctFmt(s.mc) : "sem margem"}</small></td>
       <td class="num">${s.roas != null ? String(s.roas).replace(".", ",") : "—"}</td>
@@ -1042,6 +1219,7 @@ function renderAdsSkus() {
       <td class="num">${pctFmt(s.conv)}</td><td class="num">${int(s.pedidos)}</td><td class="num">${adsLucro(s.lucro)}</td>
       <td class="num">${pctFmt(s.tacos)}<small>${s.fat_total != null ? brl(s.fat_total) + " vend." : ""}</small></td></tr>`).join("")
     : `<tr><td colspan="11">Nenhum anúncio neste filtro.</td></tr>`);
+  $("t-ads-sku").querySelectorAll("[data-ger-sku]").forEach((b) => b.addEventListener("click", (e) => { e.preventDefault(); gerModalSku(b.dataset.gerSku); }));
 }
 $("ads-busca").addEventListener("input", (e) => { ADS.busca = e.target.value; renderAdsSkus(); });
 
