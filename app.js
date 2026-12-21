@@ -1494,7 +1494,7 @@ function renderCnEstoque() {
 }
 
 /* ---------- Amazon: estoque no FBA + envio para a expedição ---------- */
-const FBA = { dados: null, lido: 0, filtro: "atencao", media: 30, dias: 30, sel: {}, qtd: {}, comQtd: true };
+const FBA = { dados: null, lido: 0, filtro: "atencao", ordem: null, media: 30, dias: 30, sel: {}, qtd: {}, comQtd: true };
 try { const g = JSON.parse(localStorage.getItem("balsam_fba_envio") || "{}"); ["media", "dias", "sel", "qtd", "comQtd"].forEach((k) => { if (g[k] != null) FBA[k] = g[k]; }); } catch { /* sem rascunho salvo */ }
 const fbaSalvar = () => { try { localStorage.setItem("balsam_fba_envio", JSON.stringify({ media: FBA.media, dias: FBA.dias, sel: FBA.sel, qtd: FBA.qtd, comQtd: FBA.comQtd })); } catch { /* navegador sem espaço */ } };
 async function fbaCarregar() {
@@ -1529,11 +1529,22 @@ const FBA_FILTROS = {
   acabando: ["Acabando (até 15 dias)", (e) => e._s[0] === "acabando"], caminho: ["A caminho", (e) => e.entrada > 0],
   enviar: ["Com sugestão de envio", (e) => e._s[0] !== "antigo" && fbaSugestao(e) > 0], marcados: ["Marcados", (e) => FBA.sel[e.sku]], todos: ["Todos", () => true],
 };
+// Clique no título ordena: 1º do maior para o menor, 2º do menor para o maior, 3º volta à ordem normal (mais urgente primeiro).
+const FBA_ORD = { disponivel: ["Disponível", (e) => e.disponivel], entrada: ["A caminho", (e) => e.entrada], venda: ["Venda/dia", (e) => fbaMedia(e)],
+  cobertura: ["Cobertura", (e) => fbaCob(e.disponivel, fbaMedia(e))], total: ["Com o que chega", (e) => fbaCob(e.disponivel + e.entrada, fbaMedia(e))],
+  deposito: ["No depósito", (e) => (e.deposito == null ? null : Number(e.deposito))], enviar: ["Enviar", (e) => fbaQtd(e)] };
+const fbaTh = (k) => { const o = FBA.ordem?.k === k ? FBA.ordem.d : 0;
+  return `<th class="num" aria-sort="${o < 0 ? "descending" : o > 0 ? "ascending" : "none"}"><button class="fba-ord${o ? " ativo" : ""}" data-ord="${k}" title="Ordenar">${FBA_ORD[k][0]} <i>${o < 0 ? "▼" : o > 0 ? "▲" : "↕"}</i></button></th>`; };
+function fbaOrdenar(a, b) {
+  if (!FBA.ordem) return 0;
+  const f = FBA_ORD[FBA.ordem.k][1], x = f(a), y = f(b);
+  return x == null || y == null ? (x == null) - (y == null) : (x - y) * FBA.ordem.d; // sem valor fica sempre no fim
+}
 function fbaLinhas() {
   const q = $("fba-busca").value.trim().toLowerCase();
   return FBA.dados.itens.map((e) => ({ ...e, _s: fbaSituacao(e) }))
     .filter((e) => (q ? `${e.sku} ${e.produto} ${e.asin}`.toLowerCase().includes(q) : FBA_FILTROS[FBA.filtro][1](e)))
-    .sort((a, b) => (a._s[0] === "antigo") - (b._s[0] === "antigo") || (fbaCob(a.disponivel, fbaMedia(a)) ?? 1e6) - (fbaCob(b.disponivel, fbaMedia(b)) ?? 1e6) || fbaMedia(b) - fbaMedia(a));
+    .sort((a, b) => fbaOrdenar(a, b) || (a._s[0] === "antigo") - (b._s[0] === "antigo") || (fbaCob(a.disponivel, fbaMedia(a)) ?? 1e6) - (fbaCob(b.disponivel, fbaMedia(b)) ?? 1e6) || fbaMedia(b) - fbaMedia(a));
 }
 const fbaMarcados = () => FBA.dados.itens.filter((e) => FBA.sel[e.sku]).sort((a, b) => a.sku.localeCompare(b.sku, "pt-BR", { numeric: true }));
 const fbaDet = (d, rot) => Object.entries(rot).filter(([k]) => Number(d?.[k]) > 0).map(([k, r]) => `${int(d[k])} ${r}`).join(" · ");
@@ -1560,7 +1571,7 @@ function renderFba() {
   if (document.activeElement !== $("fba-dias-n")) $("fba-dias-n").value = FBA.dias;
   $("fba-com-qtd").checked = FBA.comQtd;
   const L = fbaLinhas();
-  $("t-fba").innerHTML = `<tr><th></th><th>Produto</th><th>Situação</th><th class="num">Disponível</th><th class="num">A caminho</th><th class="num">Venda/dia</th><th class="num">Cobertura</th><th class="num">Com o que chega</th><th class="num">No depósito</th><th class="num">Enviar</th></tr>`
+  $("t-fba").innerHTML = `<tr><th></th><th>Produto</th><th>Situação</th>${Object.keys(FBA_ORD).map(fbaTh).join("")}</tr>`
     + (L.length ? L.map((e) => {
       const m = fbaMedia(e), base = Number(e["d" + FBA.media] || 0), c2 = fbaCob(e.disponivel + e.entrada, m), ed = FBA.qtd[e.sku] != null;
       return `<tr data-sku="${esc(e.sku)}"${FBA.sel[e.sku] ? ' class="fba-sel"' : ""}><td><input type="checkbox" data-sel aria-label="Marcar ${esc(e.sku)}"${FBA.sel[e.sku] ? " checked" : ""}></td>
@@ -1601,6 +1612,8 @@ $("t-fba").addEventListener("input", (ev) => {
   fbaSalvar(); fbaResumo();
 });
 $("t-fba").addEventListener("click", (ev) => {
+  const o = ev.target.closest("[data-ord]");
+  if (o) { const k = o.dataset.ord, d = FBA.ordem?.k === k ? FBA.ordem.d : 0; FBA.ordem = d < 0 ? { k, d: 1 } : d > 0 ? null : { k, d: -1 }; renderFba(); return; }
   const a = ev.target.closest("[data-usar],[data-voltar]"); if (!a) return;
   ev.preventDefault(); const sku = a.closest("tr").dataset.sku;
   if (a.dataset.usar != null) FBA.qtd[sku] = Number(a.dataset.usar); else delete FBA.qtd[sku];

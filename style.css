@@ -582,3 +582,5 @@ button, input, select, textarea { font-variant-numeric: tabular-nums !important;
 #t-fba td.num small { display: block; color: var(--suave); font-size: 11px; margin-top: 2px; } #t-fba td.num small.alerta { color: var(--ambar); }
 #t-fba tr.fba-sel td { background: rgba(34,227,245,.06); }
 #t-fba input.fba-qtd { width: 84px; margin: 0; padding: 6px 8px; text-align: right; }
+.fba-ord { all: unset; cursor: pointer; white-space: nowrap; } .fba-ord:hover, .fba-ord.ativo { color: var(--ciano); } .fba-ord:focus-visible { outline: 2px solid var(--ciano); outline-offset: 2px; }
+.fba-ord i { font-style: normal; display: inline-block; width: 1em; text-align: center; opacity: .55; } .fba-ord.ativo i { opacity: 1; }
