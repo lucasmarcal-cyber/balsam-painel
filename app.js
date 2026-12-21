@@ -1532,7 +1532,7 @@ const FBA_FILTROS = {
 // Clique no título ordena: 1º do maior para o menor, 2º do menor para o maior, 3º volta à ordem normal (mais urgente primeiro).
 const FBA_ORD = { disponivel: ["Disponível", (e) => e.disponivel], entrada: ["A caminho", (e) => e.entrada], venda: ["Venda/dia", (e) => fbaMedia(e)],
   cobertura: ["Cobertura", (e) => fbaCob(e.disponivel, fbaMedia(e))], total: ["Com o que chega", (e) => fbaCob(e.disponivel + e.entrada, fbaMedia(e))],
-  deposito: ["No depósito", (e) => (e.deposito == null ? null : Number(e.deposito))], enviar: ["Enviar", (e) => fbaQtd(e)] };
+  deposito: ["No depósito", (e) => (e.deposito == null ? null : Number(e.deposito))], enviar: ["Enviar", (e) => fbaQtd(e)], dura: ["Envio cobre", (e) => fbaCob(fbaQtd(e), fbaMedia(e))] };
 const fbaTh = (k) => { const o = FBA.ordem?.k === k ? FBA.ordem.d : 0;
   return `<th class="num" aria-sort="${o < 0 ? "descending" : o > 0 ? "ascending" : "none"}"><button class="fba-ord${o ? " ativo" : ""}" data-ord="${k}" title="Ordenar">${FBA_ORD[k][0]} <i>${o < 0 ? "▼" : o > 0 ? "▲" : "↕"}</i></button></th>`; };
 function fbaOrdenar(a, b) {
@@ -1554,6 +1554,12 @@ function fbaResumo() {
     + (acima ? ` · <span class="alerta">${int(acima)} acima do saldo do depósito</span>` : "") + (zero ? ` · <span class="alerta">${int(zero)} com quantidade zero</span>` : "")
     : `<span class="vs">Marque os produtos do envio e ajuste as quantidades.</span>`;
   $("fba-planilha").disabled = !M.length;
+}
+const fbaTempo = (d) => (d < 60 ? `${int(d)} dia${d === 1 ? "" : "s"}` : `${(d / 30).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} meses`);
+// Quanto dura só o que está sendo enviado e, embaixo, tudo junto (disponível + a caminho + envio).
+function fbaDura(e) {
+  const m = fbaMedia(e), q = fbaQtd(e); if (!(m > 0)) return '<span class="vs">sem vendas</span>';
+  return `<b>${q > 0 ? fbaTempo(fbaCob(q, m)) : "—"}</b><small>${fbaTempo(fbaCob(e.disponivel + e.entrada + q, m))} no total</small>`;
 }
 function fbaAvisoDep(e) {
   if (e.deposito == null) return "";
@@ -1584,8 +1590,9 @@ function renderFba() {
         <td class="num">${c2 == null ? "—" : `${int(c2)} dias`}</td>
         <td class="num">${e.deposito == null ? '<span class="vs" title="Este SKU da Amazon não existe no Tiny nem em Kits e variações">sem vínculo</span>' : int(e.deposito)}</td>
         <td class="num"><input class="fba-qtd" data-qtd type="number" min="0" step="1" inputmode="numeric" aria-label="Quantidade a enviar de ${esc(e.sku)}" value="${fbaQtd(e)}">
-          <span data-info>${ed ? `<small>sugerido ${int(fbaSugestao(e))} · <a href="#" class="mini-link" data-voltar>voltar</a></small>` : ""}${fbaAvisoDep(e)}</span></td></tr>`;
-    }).join("") : `<tr><td colspan="10">${$("fba-busca").value ? "Nada encontrado." : "Nenhum produto neste filtro."}</td></tr>`);
+          <span data-info>${ed ? `<small>sugerido ${int(fbaSugestao(e))} · <a href="#" class="mini-link" data-voltar>voltar</a></small>` : ""}${fbaAvisoDep(e)}</span></td>
+        <td class="num" data-dura>${fbaDura(e)}</td></tr>`;
+    }).join("") : `<tr><td colspan="11">${$("fba-busca").value ? "Nada encontrado." : "Nenhum produto neste filtro."}</td></tr>`);
   fbaResumo();
 }
 const fbaMudou = () => { fbaSalvar(); renderFba(); };
@@ -1609,6 +1616,7 @@ $("t-fba").addEventListener("input", (ev) => {
   if (FBA.qtd[sku] > 0) FBA.sel[sku] = true;
   tr.querySelector("[data-sel]").checked = !!FBA.sel[sku]; tr.classList.toggle("fba-sel", !!FBA.sel[sku]);
   tr.querySelector("[data-info]").innerHTML = `<small>sugerido ${int(fbaSugestao(e))} · <a href="#" class="mini-link" data-voltar>voltar</a></small>${fbaAvisoDep(e)}`;
+  tr.querySelector("[data-dura]").innerHTML = fbaDura(e);
   fbaSalvar(); fbaResumo();
 });
 $("t-fba").addEventListener("click", (ev) => {
