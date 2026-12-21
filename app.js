@@ -1503,11 +1503,11 @@ const FBA_CANAL = {
     nota: " A caminho = em transferência entre centros + os envios que você anotar aqui, porque o Mercado Livre não informa o que ainda está em viagem." },
 };
 Object.values(FBA_CANAL).forEach((c) => {
-  c.est = { cfg: c, dados: null, lido: 0, filtro: "atencao", ordem: null, media: 30, dias: 30, sel: {}, qtd: {}, comQtd: true };
-  try { const g = JSON.parse(localStorage.getItem(c.guarda) || "{}"); ["media", "dias", "sel", "qtd", "comQtd"].forEach((k) => { if (g[k] != null) c.est[k] = g[k]; }); } catch { /* sem rascunho salvo */ }
+  c.est = { cfg: c, dados: null, lido: 0, filtro: "atencao", ordem: null, media: 30, dias: 30, sel: {}, qtd: {}, zer: {}, comQtd: true }; // zer = zerados um a um: "Marcar sugeridos" não traz de volta
+  try { const g = JSON.parse(localStorage.getItem(c.guarda) || "{}"); ["media", "dias", "sel", "qtd", "zer", "comQtd"].forEach((k) => { if (g[k] != null) c.est[k] = g[k]; }); } catch { /* sem rascunho salvo */ }
 });
 let FBA = FBA_CANAL.Amazon.est;
-const fbaSalvar = () => { try { localStorage.setItem(FBA.cfg.guarda, JSON.stringify({ media: FBA.media, dias: FBA.dias, sel: FBA.sel, qtd: FBA.qtd, comQtd: FBA.comQtd })); } catch { /* navegador sem espaço */ } };
+const fbaSalvar = () => { try { localStorage.setItem(FBA.cfg.guarda, JSON.stringify({ media: FBA.media, dias: FBA.dias, sel: FBA.sel, qtd: FBA.qtd, zer: FBA.zer, comQtd: FBA.comQtd })); } catch { /* navegador sem espaço */ } };
 function fbaAbrir(canal) {
   const E = FBA_CANAL[canal].est;
   if (E !== FBA) { FBA = E; $("fba-busca").value = ""; $("fba-dias-n").value = E.dias; }
@@ -1665,7 +1665,7 @@ function fbaVerTela() {
   $("fba-ver-k").addEventListener("click", (ev) => { const b = ev.target.closest("[data-k]"); if (b) { V.k = b.dataset.k; fbaVerTela(); } });
   $("modal-corpo").querySelectorAll("[data-comp]").forEach((c) => c.addEventListener("change", () => { V[c.dataset.comp] = c.checked; fbaVerTela(); }));
   $("modal-corpo").querySelectorAll("[data-usa]").forEach((b) => b.addEventListener("click", () => {
-    const q = Number(b.dataset.usa); V.E.qtd[e.sku] = q; if (q > 0) V.E.sel[e.sku] = true; gerFechar(); if (V.E === FBA) fbaMudou();
+    const q = Number(b.dataset.usa); V.E.qtd[e.sku] = q; delete V.E.zer[e.sku]; if (q > 0) V.E.sel[e.sku] = true; gerFechar(); if (V.E === FBA) fbaMudou();
   }));
   const falta = { id: "falta", beforeDatasetsDraw(c) { const { ctx, chartArea: a, scales: { x } } = c, w = x.width / P.length; ctx.save(); ctx.fillStyle = "rgba(255,92,138,.13)"; P.forEach((d, i) => { if (d.est != null && d.est <= 0) ctx.fillRect(x.getPixelForValue(i) - w / 2, a.top, w, a.height); }); ctx.restore(); } };
   graficos.fba?.destroy();
@@ -1686,9 +1686,18 @@ $("fba-media").addEventListener("click", (ev) => { const b = ev.target.closest("
 $("fba-dias").addEventListener("click", (ev) => { const b = ev.target.closest("[data-n]"); if (b) { FBA.dias = Number(b.dataset.n); $("fba-dias-n").value = FBA.dias; fbaMudou(); } });
 $("fba-dias-n").addEventListener("input", (ev) => { const n = Math.round(Number(ev.target.value)); if (n >= 1 && n <= 180) { FBA.dias = n; fbaMudou(); } });
 $("fba-com-qtd").addEventListener("change", (ev) => { FBA.comQtd = ev.target.checked; fbaSalvar(); });
-$("fba-sugeridos").addEventListener("click", () => { if (!FBA.dados) return; fbaLinhas().forEach((e) => { if (e._s[0] !== "antigo" && fbaQtd(e) > 0) FBA.sel[e.sku] = true; }); fbaMudou(); });
-$("fba-zerar").addEventListener("click", () => { if (!FBA.dados) return; FBA.sel = {}; FBA.dados.itens.forEach((e) => { FBA.qtd[e.sku] = 0; }); fbaMudou(); });
-$("fba-limpar").addEventListener("click", () => { if (!FBA.dados) return; FBA.sel = {}; FBA.qtd = {}; fbaMudou(); });
+$("fba-sugeridos").addEventListener("click", () => {
+  if (!FBA.dados) return;
+  FBA.dados.itens.forEach((e) => { // todos do canal, seja qual for o filtro
+    if (FBA.zer[e.sku] || !(fbaSugestao(e) > 0 || fbaQtd(e) > 0)) return;
+    if (!(fbaQtd(e) > 0)) delete FBA.qtd[e.sku]; // estava em 0 pelo "Zerar todos": volta a quantidade sugerida
+    FBA.sel[e.sku] = true;
+  });
+  if (fbaMarcados().length) { FBA.filtro = "marcados"; $("fba-busca").value = ""; }
+  fbaMudou();
+});
+$("fba-zerar").addEventListener("click", () => { if (!FBA.dados) return; FBA.sel = {}; FBA.zer = {}; if (FBA.filtro === "marcados") FBA.filtro = "atencao"; FBA.dados.itens.forEach((e) => { FBA.qtd[e.sku] = 0; }); fbaMudou(); });
+$("fba-limpar").addEventListener("click", () => { if (!FBA.dados) return; FBA.sel = {}; FBA.qtd = {}; FBA.zer = {}; if (FBA.filtro === "marcados") FBA.filtro = "atencao"; fbaMudou(); });
 $("t-fba").addEventListener("change", (ev) => {
   const sku = ev.target.closest("tr")?.dataset.sku; if (!sku) return;
   if (ev.target.matches("[data-sel]")) { if (ev.target.checked) FBA.sel[sku] = true; else delete FBA.sel[sku]; fbaSalvar(); ev.target.closest("tr").classList.toggle("fba-sel", ev.target.checked); fbaResumo(); }
@@ -1698,7 +1707,7 @@ $("t-fba").addEventListener("input", (ev) => {
   if (!ev.target.matches("[data-qtd]")) return;
   const tr = ev.target.closest("tr"), sku = tr.dataset.sku, e = FBA.dados.itens.find((x) => x.sku === sku);
   FBA.qtd[sku] = Math.max(0, Math.round(Number(ev.target.value) || 0));
-  if (FBA.qtd[sku] > 0) FBA.sel[sku] = true;
+  if (FBA.qtd[sku] > 0) { FBA.sel[sku] = true; delete FBA.zer[sku]; } else FBA.zer[sku] = true;
   tr.querySelector("[data-sel]").checked = !!FBA.sel[sku]; tr.classList.toggle("fba-sel", !!FBA.sel[sku]);
   tr.querySelector("[data-info]").innerHTML = `<small>sugerido ${int(fbaSugestao(e))} · <a href="#" class="mini-link" data-voltar>voltar</a></small>${fbaAvisoDep(e)}`;
   tr.querySelector("[data-dura]").innerHTML = fbaDura(e); tr.querySelector("[data-zerar]").disabled = !(FBA.qtd[sku] > 0);
@@ -1718,6 +1727,7 @@ $("t-fba").addEventListener("click", (ev) => {
   const a = ev.target.closest("[data-usar],[data-voltar]"); if (!a) return;
   ev.preventDefault(); const sku = a.closest("tr").dataset.sku;
   if (a.dataset.usar != null) FBA.qtd[sku] = Number(a.dataset.usar); else delete FBA.qtd[sku];
+  delete FBA.zer[sku];
   fbaMudou();
 });
 $("fba-csv").addEventListener("click", () => {
@@ -1770,7 +1780,7 @@ $("fba-anotar").addEventListener("click", async () => {
   const { error } = await sb.rpc("full_envio_anotar", { p_itens: itens });
   bt.textContent = rot; bt.disabled = false;
   if (error) return aviso("Não foi possível anotar o envio: " + error.message);
-  aviso(""); E.sel = {}; E.qtd = {}; if (E === FBA) { E.filtro = "caminho"; fbaSalvar(); fbaCarregar(true); } else E.lido = 0;
+  aviso(""); E.sel = {}; E.qtd = {}; E.zer = {}; if (E === FBA) { E.filtro = "caminho"; fbaSalvar(); fbaCarregar(true); } else E.lido = 0;
 });
 
 function renderCnDev() {
