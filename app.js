@@ -1553,8 +1553,8 @@ const FBA_FILTROS = {
 const FBA_ORD = { disponivel: ["Disponível", (e) => e.disponivel], entrada: ["A caminho", (e) => e.entrada], venda: ["Venda/dia", (e) => fbaMedia(e)],
   cobertura: ["Cobertura", (e) => fbaCob(e.disponivel, fbaMedia(e))], total: ["Com o que chega", (e) => fbaCob(e.disponivel + e.entrada, fbaMedia(e))],
   deposito: ["No depósito", (e) => (e.deposito == null ? null : Number(e.deposito))], enviar: ["Enviar", (e) => fbaQtd(e)], dura: ["Envio cobre", (e) => fbaCob(fbaQtd(e), fbaMedia(e))] };
-const fbaTh = (k) => { const o = FBA.ordem?.k === k ? FBA.ordem.d : 0;
-  return `<th class="num" aria-sort="${o < 0 ? "descending" : o > 0 ? "ascending" : "none"}"><button class="fba-ord${o ? " ativo" : ""}" data-ord="${k}" title="Ordenar">${FBA_ORD[k][0]} <i>${o < 0 ? "▼" : o > 0 ? "▲" : "↕"}</i></button></th>`; };
+const fbaTh = (k) => { const tot = k === "enviar" ? '<span class="fba-total"></span>' : ""; const o = FBA.ordem?.k === k ? FBA.ordem.d : 0;
+  return `<th class="num" aria-sort="${o < 0 ? "descending" : o > 0 ? "ascending" : "none"}">${tot}<button class="fba-ord${o ? " ativo" : ""}" data-ord="${k}" title="Ordenar">${FBA_ORD[k][0]} <i>${o < 0 ? "▼" : o > 0 ? "▲" : "↕"}</i></button></th>`; };
 function fbaOrdenar(a, b) {
   if (!FBA.ordem) return 0;
   const f = FBA_ORD[FBA.ordem.k][1], x = f(a), y = f(b);
@@ -1575,6 +1575,7 @@ function fbaResumo() {
   $("fba-resumo").innerHTML = M.length ? `<b>${int(M.length)}</b> produto${M.length > 1 ? "s" : ""} marcado${M.length > 1 ? "s" : ""} · <b>${int(M.reduce((s, e) => s + fbaQtd(e), 0))}</b> unidades`
     + (acima ? ` · <span class="alerta">${int(acima)} acima do saldo do depósito</span>` : "") + (zero ? ` · <span class="alerta">${int(zero)} com quantidade zero</span>` : "")
     : `<span class="vs">Marque os produtos do envio e ajuste as quantidades.</span>`;
+  const tot = $("t-fba").querySelector(".fba-total"); if (tot) tot.innerHTML = `Total: <b>${int(M.reduce((s, e) => s + fbaQtd(e), 0))} un.</b>`;
   $("fba-planilha").disabled = $("fba-anotar").disabled = !M.length;
 }
 const fbaTempo = (d) => (d < 60 ? `${int(d)} dia${d === 1 ? "" : "s"}` : `${(d / 30).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} meses`);
@@ -1766,6 +1767,8 @@ function fbaPreencher(ws, itens, comQtd) {
   }
   ws.getCell("C" + (fim + 1)).value = comQtd ? { formula: `SUM(C${INI}:C${fim})`, result: itens.reduce((s, i) => s + i.qtd, 0) } : null;
   ws.getColumn(1).width = 19; ws.getColumn(2).width = 46;
+  // sem isto o ExcelJS grava pageSetUpPr antes de outlinePr, e o Excel recusa o arquivo
+  delete ws.properties.outlineProperties;
   ws.pageSetup = { ...ws.pageSetup, paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 } };
 }
 const fbaNome = (p) => { const n = String(p || "").split(" | ")[0].trim(); return n.length > 88 ? n.slice(0, 87).replace(/\s+\S*$/, "") + "…" : n; };

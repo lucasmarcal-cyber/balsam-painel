@@ -594,3 +594,4 @@ button, input, select, textarea { font-variant-numeric: tabular-nums !important;
 #modal-corpo .fba-comp { display: block; margin: 0; font-size: 13px; color: var(--suave); } #modal-corpo .fba-comp input { width: auto; margin: 0 4px 0 0; padding: 0; } .fba-comp small { display: block; font-size: 12px; } #modal-corpo .fba-comp.ativo { color: var(--texto); }
 button.mini.fba-zero { margin-left: 6px; padding: 5px 8px !important; font-size: 11px !important; } button.mini.fba-zero:disabled { opacity: .35; cursor: default; }
 #t-fba tr.fba-sep td { padding: 14px 6px 8px; color: var(--suave); font-size: 12px; border-top: 2px solid var(--borda); }
+.fba-total { margin-right: 12px; white-space: nowrap; text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--suave); } .fba-total b { color: var(--ciano); }
