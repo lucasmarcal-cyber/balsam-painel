@@ -584,3 +584,5 @@ button, input, select, textarea { font-variant-numeric: tabular-nums !important;
 #t-fba input.fba-qtd { width: 84px; margin: 0; padding: 6px 8px; text-align: right; }
 .fba-ord { all: unset; cursor: pointer; white-space: nowrap; } .fba-ord:hover, .fba-ord.ativo { color: var(--ciano); } .fba-ord:focus-visible { outline: 2px solid var(--ciano); outline-offset: 2px; }
 .fba-ord i { font-style: normal; display: inline-block; width: 1em; text-align: center; opacity: .55; } .fba-ord.ativo i { opacity: 1; }
+#t-fba td.num small { white-space: normal; max-width: 150px; margin-left: auto; } #t-fba td.prod { min-width: 210px; }
+#t-fba td.num [data-info] small { max-width: 190px; } #t-fba td small .mini-link { font-size: 11px; }
