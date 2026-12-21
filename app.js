@@ -1615,7 +1615,7 @@ function renderFba() {
         <td class="num">${m > 0 ? `<span class="selo ${e.disponivel <= 0 ? "r" : e._s[2]}">${int(fbaCob(e.disponivel, m))} dias</span>` : "—"}</td>
         <td class="num">${c2 == null ? "—" : `${int(c2)} dias`}</td>
         <td class="num">${e.deposito == null ? '<span class="vs" title="Este SKU não existe no Tiny nem em Kits e variações">sem vínculo</span>' : int(e.deposito)}</td>
-        <td class="num"><input class="fba-qtd" data-qtd type="number" min="0" step="1" inputmode="numeric" aria-label="Quantidade a enviar de ${esc(e.sku)}" value="${fbaQtd(e)}">
+        <td class="num"><input class="fba-qtd" data-qtd type="number" min="0" step="1" inputmode="numeric" aria-label="Quantidade a enviar de ${esc(e.sku)}" value="${fbaQtd(e)}"><button class="mini sec fba-zero" data-zerar title="Não enviar este produto"${fbaQtd(e) > 0 ? "" : " disabled"}>Zerar</button>
           <span data-info>${ed ? `<small>sugerido ${int(fbaSugestao(e))} · <a href="#" class="mini-link" data-voltar>voltar</a></small>` : ""}${fbaAvisoDep(e)}</span></td>
         <td class="num" data-dura>${fbaDura(e)}</td></tr>`;
     }).join("") : `<tr><td colspan="11">${$("fba-busca").value ? "Nada encontrado." : "Nenhum produto neste filtro."}</td></tr>`);
@@ -1687,6 +1687,7 @@ $("fba-dias").addEventListener("click", (ev) => { const b = ev.target.closest("[
 $("fba-dias-n").addEventListener("input", (ev) => { const n = Math.round(Number(ev.target.value)); if (n >= 1 && n <= 180) { FBA.dias = n; fbaMudou(); } });
 $("fba-com-qtd").addEventListener("change", (ev) => { FBA.comQtd = ev.target.checked; fbaSalvar(); });
 $("fba-sugeridos").addEventListener("click", () => { if (!FBA.dados) return; fbaLinhas().forEach((e) => { if (e._s[0] !== "antigo" && fbaQtd(e) > 0) FBA.sel[e.sku] = true; }); fbaMudou(); });
+$("fba-zerar").addEventListener("click", () => { if (!FBA.dados) return; FBA.sel = {}; FBA.dados.itens.forEach((e) => { FBA.qtd[e.sku] = 0; }); fbaMudou(); });
 $("fba-limpar").addEventListener("click", () => { if (!FBA.dados) return; FBA.sel = {}; FBA.qtd = {}; fbaMudou(); });
 $("t-fba").addEventListener("change", (ev) => {
   const sku = ev.target.closest("tr")?.dataset.sku; if (!sku) return;
@@ -1700,12 +1701,16 @@ $("t-fba").addEventListener("input", (ev) => {
   if (FBA.qtd[sku] > 0) FBA.sel[sku] = true;
   tr.querySelector("[data-sel]").checked = !!FBA.sel[sku]; tr.classList.toggle("fba-sel", !!FBA.sel[sku]);
   tr.querySelector("[data-info]").innerHTML = `<small>sugerido ${int(fbaSugestao(e))} · <a href="#" class="mini-link" data-voltar>voltar</a></small>${fbaAvisoDep(e)}`;
-  tr.querySelector("[data-dura]").innerHTML = fbaDura(e);
+  tr.querySelector("[data-dura]").innerHTML = fbaDura(e); tr.querySelector("[data-zerar]").disabled = !(FBA.qtd[sku] > 0);
   fbaSalvar(); fbaResumo();
 });
 $("t-fba").addEventListener("click", (ev) => {
   const o = ev.target.closest("[data-ord]");
   if (o) { const k = o.dataset.ord, d = FBA.ordem?.k === k ? FBA.ordem.d : 0; FBA.ordem = d < 0 ? { k, d: 1 } : d > 0 ? null : { k, d: -1 }; renderFba(); return; }
+  const z = ev.target.closest("[data-zerar]");
+  if (z) { // a linha fica no lugar: refazer a tabela ordenada mudaria o produto debaixo do mouse
+    const tr = z.closest("tr"), q = tr.querySelector("[data-qtd]"); delete FBA.sel[tr.dataset.sku]; q.value = 0; q.dispatchEvent(new Event("input", { bubbles: true })); return;
+  }
   const ver = ev.target.closest("[data-ver]");
   if (ver) { ev.preventDefault(); fbaVer(ver.closest("tr").dataset.sku); return; }
   const t = ev.target.closest("[data-tirar]");
