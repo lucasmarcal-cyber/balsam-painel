@@ -1503,13 +1503,16 @@ const FBA_CANAL = {
     nota: " A caminho = em transferência entre centros + os envios que você anotar aqui, porque o Mercado Livre não informa o que ainda está em viagem." },
 };
 Object.values(FBA_CANAL).forEach((c) => {
-  c.est = { cfg: c, dados: null, lido: 0, filtro: "atencao", ordem: null, media: 30, dias: 30, sel: {}, qtd: {}, zer: {}, topo: null, comQtd: true }; // topo = marcados que ficam em cima; zer = zerados um a um: "Marcar sugeridos" não traz de volta
-  try { const g = JSON.parse(localStorage.getItem(c.guarda) || "{}"); ["media", "dias", "sel", "qtd", "zer", "topo", "comQtd"].forEach((k) => { if (g[k] != null) c.est[k] = g[k]; }); } catch { /* sem rascunho salvo */ }
+  c.est = { cfg: c, dados: null, lido: 0, filtro: "atencao", ordem: null, media: 30, dias: 30, sel: {}, qtd: {}, zer: {}, topo: null, t: 0 }; // topo = marcados que ficam em cima; zer = zerados um a um: "Marcar sugeridos" não traz de volta
+  try { const g = JSON.parse(localStorage.getItem(c.guarda) || "{}"); ["media", "dias", "sel", "qtd", "zer", "topo", "t"].forEach((k) => { if (g[k] != null) c.est[k] = g[k]; }); } catch { /* sem rascunho salvo */ }
 });
 let FBA = FBA_CANAL.Amazon.est;
-const fbaSalvar = () => { try { localStorage.setItem(FBA.cfg.guarda, JSON.stringify({ media: FBA.media, dias: FBA.dias, sel: FBA.sel, qtd: FBA.qtd, zer: FBA.zer, topo: FBA.topo, comQtd: FBA.comQtd })); } catch { /* navegador sem espaço */ } };
+// O envio em preparo fica só neste navegador e some 2 dias depois da última alteração.
+const FBA_VALE = 2 * 864e5;
+function fbaExpirar(E) { if (E.t && Date.now() - E.t > FBA_VALE) { E.sel = {}; E.qtd = {}; E.zer = {}; E.topo = null; E.t = 0; if (E.filtro === "marcados") E.filtro = "atencao"; } }
+const fbaSalvar = () => { FBA.t = Date.now(); try { localStorage.setItem(FBA.cfg.guarda, JSON.stringify({ media: FBA.media, dias: FBA.dias, sel: FBA.sel, qtd: FBA.qtd, zer: FBA.zer, topo: FBA.topo, t: FBA.t })); } catch { /* navegador sem espaço */ } };
 function fbaAbrir(canal) {
-  const E = FBA_CANAL[canal].est;
+  const E = FBA_CANAL[canal].est; fbaExpirar(E);
   if (E !== FBA) { FBA = E; $("fba-busca").value = ""; $("fba-dias-n").value = E.dias; }
   $("fba-titulo").textContent = E.cfg.titulo; $("fba-anotar").classList.toggle("hidden", !E.cfg.anota);
   fbaCarregar();
@@ -1573,7 +1576,7 @@ const fbaDet = (d, rot) => Object.entries(rot).filter(([k]) => Number(d?.[k]) > 
 function fbaResumo() {
   const M = fbaMarcados(), acima = M.filter((e) => e.deposito != null && fbaQtd(e) > Number(e.deposito)).length, zero = M.filter((e) => !(fbaQtd(e) > 0)).length;
   $("fba-resumo").innerHTML = M.length ? `<b>${int(M.length)}</b> produto${M.length > 1 ? "s" : ""} marcado${M.length > 1 ? "s" : ""} · <b>${int(M.reduce((s, e) => s + fbaQtd(e), 0))}</b> unidades`
-    + (acima ? ` · <span class="alerta">${int(acima)} acima do saldo do depósito</span>` : "") + (zero ? ` · <span class="alerta">${int(zero)} com quantidade zero</span>` : "")
+    + (acima ? ` · <span class="alerta">${int(acima)} acima do saldo do depósito</span>` : "") + (zero ? ` · <span class="alerta">${int(zero)} com quantidade zero</span>` : "") + `<small class="vs"> · guardado neste navegador por 2 dias</small>`
     : `<span class="vs">Marque os produtos do envio e ajuste as quantidades.</span>`;
   const tot = $("t-fba").querySelector(".fba-total"); if (tot) tot.innerHTML = `Total: <b>${int(M.reduce((s, e) => s + fbaQtd(e), 0))} un.</b>`;
   $("fba-planilha").disabled = $("fba-anotar").disabled = !M.length;
@@ -1605,7 +1608,6 @@ function renderFba() {
   $("fba-media").innerHTML = [7, 15, 30].map((n) => `<button class="chip${FBA.media === n ? " ativo" : ""}" data-n="${n}">${n} dias</button>`).join("");
   $("fba-dias").innerHTML = [7, 15, 30].map((n) => `<button class="chip${FBA.dias === n ? " ativo" : ""}" data-n="${n}">${n} dias</button>`).join("");
   if (document.activeElement !== $("fba-dias-n")) $("fba-dias-n").value = FBA.dias;
-  $("fba-com-qtd").checked = FBA.comQtd;
   const L = fbaLinhas();
   $("t-fba").innerHTML = `<tr><th></th><th>Produto</th><th>Situação</th>${Object.keys(FBA_ORD).map(fbaTh).join("")}</tr>`
     + (L.length ? L.map((e, i) => {
@@ -1690,7 +1692,6 @@ $("fba-filtros").addEventListener("click", (ev) => { const b = ev.target.closest
 $("fba-media").addEventListener("click", (ev) => { const b = ev.target.closest("[data-n]"); if (b) { FBA.media = Number(b.dataset.n); fbaMudou(); } });
 $("fba-dias").addEventListener("click", (ev) => { const b = ev.target.closest("[data-n]"); if (b) { FBA.dias = Number(b.dataset.n); $("fba-dias-n").value = FBA.dias; fbaMudou(); } });
 $("fba-dias-n").addEventListener("input", (ev) => { const n = Math.round(Number(ev.target.value)); if (n >= 1 && n <= 180) { FBA.dias = n; fbaMudou(); } });
-$("fba-com-qtd").addEventListener("change", (ev) => { FBA.comQtd = ev.target.checked; fbaSalvar(); });
 $("fba-sugeridos").addEventListener("click", () => {
   if (!FBA.dados) return;
   FBA.dados.itens.forEach((e) => { // todos do canal, seja qual for o filtro
@@ -1751,8 +1752,8 @@ $("fba-csv").addEventListener("click", () => {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["\ufeff" + linhas.join("\n")], { type: "text/csv;charset=utf-8" })); a.download = `estoque_${FBA.cfg.nome.toLowerCase()}_${iso(new Date())}.csv`; a.click();
 });
-// Preenche o modelo da expedição (modelo-envio-fba.xlsx): SKU, produto e, se marcado, a quantidade. O resto fica em branco.
-function fbaPreencher(ws, itens, comQtd) {
+// Preenche o modelo da expedição (modelo-envio-fba.xlsx): SKU, produto e quantidade. O resto fica em branco.
+function fbaPreencher(ws, itens) {
   const INI = 3, CABEM = 19, extra = Math.max(0, itens.length - CABEM);
   if (extra) ws.duplicateRow(20, extra, true);
   const fim = INI + CABEM + extra - 1, estilo = ws.getCell("A4").style, estiloB = ws.getCell("B4").style;
@@ -1762,10 +1763,10 @@ function fbaPreencher(ws, itens, comQtd) {
     a.style = { ...estilo, numFmt: "@", alignment: { horizontal: "center", vertical: "middle" } };
     b.style = { ...estiloB, alignment: { wrapText: true, vertical: "middle" } };
     c.style = { ...c.style, alignment: { horizontal: "center", vertical: "middle" } };
-    a.value = it ? it.sku : null; b.value = it ? it.nome : null; c.value = it && comQtd ? it.qtd : null;
+    a.value = it ? it.sku : null; b.value = it ? it.nome : null; c.value = it ? it.qtd : null;
     ws.getRow(r).height = it && it.nome.length > 44 ? 30 : 20;
   }
-  ws.getCell("C" + (fim + 1)).value = comQtd ? { formula: `SUM(C${INI}:C${fim})`, result: itens.reduce((s, i) => s + i.qtd, 0) } : null;
+  ws.getCell("C" + (fim + 1)).value = { formula: `SUM(C${INI}:C${fim})`, result: itens.reduce((s, i) => s + i.qtd, 0) };
   ws.getColumn(1).width = 19; ws.getColumn(2).width = 46;
   // sem isto o ExcelJS grava pageSetUpPr antes de outlinePr, e o Excel recusa o arquivo
   delete ws.properties.outlineProperties;
@@ -1774,13 +1775,13 @@ function fbaPreencher(ws, itens, comQtd) {
 const fbaNome = (p) => { const n = String(p || "").split(" | ")[0].trim(); return n.length > 88 ? n.slice(0, 87).replace(/\s+\S*$/, "") + "…" : n; };
 async function fbaBaixar() {
   const M = fbaMarcados().map((e) => ({ sku: e.sku, nome: fbaNome(e.produto), qtd: fbaQtd(e) })); if (!M.length) return;
-  const cfg = FBA.cfg, comQtd = FBA.comQtd;
+  const cfg = FBA.cfg;
   const bt = $("fba-planilha"), rot = bt.textContent; bt.disabled = true; bt.textContent = "Gerando…";
   try {
     if (!window.ExcelJS) await new Promise((ok, erro) => { const s = document.createElement("script"); s.src = "https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"; s.onload = ok; s.onerror = () => { s.remove(); erro(new Error("sem conexão com a biblioteca de planilhas")); }; document.head.append(s); });
     const r = await fetch("modelo-envio-fba.xlsx?v=1"); if (!r.ok) throw new Error("modelo da planilha não encontrado");
     const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await r.arrayBuffer());
-    fbaPreencher(wb.worksheets[0], M, comQtd);
+    fbaPreencher(wb.worksheets[0], M);
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
     a.download = `envio_full_${cfg.arq}_${iso(new Date())}.xlsx`; a.click(); aviso("");
