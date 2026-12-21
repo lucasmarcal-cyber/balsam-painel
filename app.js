@@ -844,6 +844,7 @@ async function adsCarregar(atual) {
 const GER = { dados: null, aba: "campanhas", espera: null };
 const GER_ABAS = { campanhas: "Campanhas e orçamento", lances: "Lances", negativas: "Negativas", historico: "Histórico" };
 const GER_ST = { proposta: ["aguardando você", "a"], aprovada: ["na fila", "a"], aplicando: ["aplicando", "a"], aplicada: ["aplicada", "v"], recusada: ["recusada", "n"], erro: ["não aplicada", "r"] };
+const roasF = (v) => (v == null ? "—" : Number(v).toFixed(1).replace(".", ","));
 const gerAtivo = (x) => x.estado === "ENABLED";
 const gerItens = (...tipos) => (GER.dados?.itens || []).filter((x) => tipos.includes(x.tipo));
 const gerAndando = () => (GER.dados?.mudancas || []).some((m) => m.status === "aprovada" || m.status === "aplicando");
@@ -885,11 +886,15 @@ function renderGer() {
   let html = "";
   if (GER.aba === "campanhas") {
     const C = gerItens("campanha"), tot = C.filter(gerAtivo).reduce((s, x) => s + Number(x.valor || 0), 0);
-    html = `<tr><th>Campanha</th><th>Tipo</th><th>Situação</th><th class="num">Orçamento por dia</th><th></th></tr>` + C.map((x) =>
-      `<tr><td><b>${esc(x.nome)}</b><small>${int(gerItens("anuncio").filter((a) => a.campanha_id === x.id && gerAtivo(a)).length)} anúncio(s) ativo(s)</small></td>
+    html = `<tr><th>Campanha</th><th>Tipo</th><th>Situação</th><th class="num">Orçamento por dia</th><th class="num">ROAS objetivo</th><th class="num">ROAS real<br><small>no período</small></th><th class="num">Mínimo sem<br>prejuízo</th><th></th></tr>` + C.map((x) => {
+      const k = d.campanhas?.[x.id] || {}, alvo = x.dados?.roas_alvo, real = Number(k.gasto) ? k.vendas / k.gasto : null, min = k.mc > 0 ? 1 / k.mc : null, prot = d.limites.protegidas?.includes(x.id);
+      const caiu = gerAtivo(x) && k.cliques_dia_ant >= 5 && k.cliques_dia_3d < k.cliques_dia_ant * 0.4;
+      return `<tr><td><b>${esc(x.nome)}</b>${prot ? ' <span class="selo n">protegida</span>' : ""}${caiu ? `<small class="desce">entrega caiu: ${roasF(k.cliques_dia_ant)} → ${roasF(k.cliques_dia_3d)} cliques por dia</small>` : ""}<small>${int(gerItens("anuncio").filter((a) => a.campanha_id === x.id && gerAtivo(a)).length)} anúncio(s) ativo(s)</small></td>
         <td>${x.dados?.segmentacao === "AUTO" ? "Automática" : "Manual"}</td><td>${est(x)}</td><td class="num"><b>${brl(x.valor)}</b></td>
-        <td class="num">${adm ? bt(x, "orcamento", "Mudar orçamento") + " " + liga(x) : ""}</td></tr>`).join("")
-      + `<tr class="total"><td colspan="3"><b>Total das ativas</b><small>teto da trava: ${brl(d.limites.orcamento_total_dia)} por dia</small></td><td class="num"><b>${brl(tot)}</b></td><td></td></tr>`;
+        <td class="num">${alvo ? `<b class="${min && alvo < min ? "alerta" : ""}">${roasF(alvo)}</b>${x.dados.regra_estado === "DISABLED" ? '<small class="desce">desligado pela Amazon</small>' : ""}` : '<span class="pend">sem objetivo</span>'}</td>
+        <td class="num">${real != null ? `<span class="${min ? (real < min ? "desce" : "sobe") : ""}">${roasF(real)}</span><small>${int(k.pedidos)} pedidos</small>` : "—"}</td><td class="num">${min ? roasF(min) : "—"}</td>
+        <td class="num">${adm ? bt(x, "roas", "ROAS") + " " + bt(x, "orcamento", "Orçamento") + " " + liga(x) : ""}</td></tr>`; }).join("")
+      + `<tr class="total"><td colspan="3"><b>Total das ativas</b><small>teto da trava: ${brl(d.limites.orcamento_total_dia)} por dia</small></td><td class="num"><b>${brl(tot)}</b></td><td colspan="4"></td></tr>`;
   } else if (GER.aba === "lances") {
     const L = [...gerItens("grupo"), ...gerItens("palavra", "segmento")].filter((x) => x.campanha_estado === "ENABLED");
     html = `<tr><th>Onde o lance vale</th><th>Situação</th><th class="num">Lance</th><th class="num">Investimento</th><th class="num">Vendas ads</th><th class="num">ACoS</th><th class="num">Cliques</th><th></th></tr>` + L.map((x) => {
@@ -921,16 +926,69 @@ function renderGer() {
 
 const gerFechar = () => $("modal").classList.add("hidden");
 function gerAbrir(html) { $("modal-corpo").innerHTML = html; $("modal").classList.remove("hidden"); $("modal-corpo").querySelector("[data-cancel]")?.addEventListener("click", gerFechar); }
-async function gerEnviar(botao, pedidos) {
+async function gerEnviar(botao, pedidos, funcao = "amz_ads_propor") {
   botao.disabled = true; botao.textContent = "Enviando…";
   const erros = [];
-  for (const p of pedidos) { const { error } = await sb.rpc("amz_ads_propor", { ...p, p_aprovar: true }); if (error) erros.push(error.message); }
-  if (erros.length === pedidos.length) { botao.disabled = false; botao.textContent = "Aplicar na Amazon"; $("ger-erro").textContent = erros.join(" · "); await gerCarregar(); return; }
+  for (const p of pedidos) { const { error } = await sb.rpc(funcao, { ...p, p_aprovar: true }); if (error) erros.push(error.message); }
+  if (erros.length === pedidos.length) { botao.disabled = false; botao.textContent = "Tentar de novo"; $("ger-erro").textContent = erros.join(" · "); await gerCarregar(); return; }
   gerFechar(); GER.aba = "historico"; await gerCarregar();
   gerMsg(erros.length ? "Parte foi enviada. Não entrou: " + erros.join(" · ") : "Enviado. Acompanhe no histórico: leva cerca de 1 minuto.", erros.length);
 }
+function gerModalRoas(x) {
+  const k = GER.dados.campanhas?.[x.id] || {}, min = k.mc > 0 ? 1 / k.mc : null, real = Number(k.gasto) ? k.vendas / k.gasto : null, alvo = x.dados?.roas_alvo;
+  gerAbrir(`<h2>ROAS objetivo</h2><p><b>${esc(x.nome)}</b></p>
+    <label>ROAS objetivo<input id="ger-valor" inputmode="decimal" value="${alvo ? roasF(alvo) : min ? roasF(Math.ceil(min * 2.4) / 2) : ""}"></label>
+    <p class="nota">Hoje: <b>${alvo ? roasF(alvo) : "sem objetivo"}</b>. ROAS real no período: <b>${roasF(real)}</b>. Mínimo sem prejuízo, pela margem: <b>${roasF(min)}</b>.<br>A Amazon ajusta os lances para buscar esse número. Muito acima do ROAS real, ela para de mostrar o anúncio.</p>
+    <p class="alerta" id="ger-alerta"></p><label>Motivo (opcional)<input id="ger-motivo" maxlength="200"></label><p class="desce" id="ger-erro"></p>
+    <div class="acoes"><button data-ok>Aplicar na Amazon</button><button class="sec" data-cancel>Cancelar</button></div>`);
+  const avisar = () => gerAlertaRoas(parseBR($("ger-valor").value), min, real);
+  $("ger-valor").addEventListener("input", avisar); avisar();
+  $("modal-corpo").querySelector("[data-ok]").addEventListener("click", (e) => {
+    const v = parseBR($("ger-valor").value);
+    if (!(v > 0)) return ($("ger-erro").textContent = "Informe um ROAS válido.");
+    gerEnviar(e.target, [{ p_id: x.id, p_roas: v, p_motivo: $("ger-motivo").value || null }], "amz_ads_propor_roas");
+  });
+}
+function gerAlertaRoas(v, min, real) {
+  $("ger-alerta").textContent = !(v > 0) ? "" : min && v < min ? `Abaixo do mínimo: com ROAS ${roasF(v)} o anúncio dá prejuízo (mínimo ${roasF(min)}).`
+    : real && v > real * 1.5 ? `Bem acima do ROAS real (${roasF(real)}): a entrega pode cair muito.` : "";
+}
+function gerModalNova() {
+  const d = GER.dados; if (!d) return;
+  const P = d.produtos || [], l = d.limites, usado = gerItens("campanha").filter(gerAtivo).reduce((s, x) => s + Number(x.valor || 0), 0), livre = Math.max(0, l.orcamento_total_dia - usado);
+  gerAbrir(`<h2>Nova campanha individual</h2><p class="nota">Campanha automática com um produto só: a Amazon escolhe os termos e ajusta os lances para buscar o seu ROAS. Ela nasce pausada e só é ativada depois que o ROAS objetivo entrar.</p>
+    <label>Produto (com estoque no FBA)<select id="nv-sku"><option value="">Escolha…</option>${P.map((p) => `<option value="${esc(p.sku)}">${esc(p.sku)} · ${esc(String(p.nome || "").slice(0, 60))} · ${int(p.disponivel)} un.</option>`).join("")}</select></label>
+    <p class="nota" id="nv-info"></p>
+    <label>Nome da campanha<input id="nv-nome" maxlength="100"></label>
+    <label>ROAS objetivo<input id="ger-valor" inputmode="decimal"></label><p class="alerta" id="ger-alerta"></p>
+    <label>Orçamento por dia (R$)<input id="nv-orc" inputmode="decimal" value="${livre >= 40 ? "40,00" : livre >= 5 ? livre.toFixed(2).replace(".", ",") : ""}"></label>
+    <p class="nota">Pela trava, ainda cabem <b>${brl(livre)}</b> por dia. Para usar mais, aumente o teto em Travas.</p>
+    <label>Lance inicial (R$)<input id="nv-lance" inputmode="decimal" value="0,45"></label>
+    <div id="nv-pausar"></div><p class="desce" id="ger-erro"></p>
+    <div class="acoes"><button data-ok>Criar na Amazon</button><button class="sec" data-cancel>Cancelar</button></div>`);
+  let min = null, real = null;
+  $("nv-sku").addEventListener("change", () => {
+    const sku = $("nv-sku").value, p = P.find((x) => x.sku === sku); if (!p) return;
+    const s = (ADS.dados?.skus || []).find((x) => x.sku === sku);
+    min = p.mc > 0 ? 1 / p.mc : null; real = s?.roas ?? null;
+    $("nv-info").innerHTML = `${min ? `Margem antes de anúncio: <b>${pctFmt(p.mc)}</b>. ROAS mínimo sem prejuízo: <b>${roasF(min)}</b>.` : p.mc != null ? '<span class="desce">Este produto já dá prejuízo antes do anúncio.</span>' : "Sem margem calculada nos últimos 90 dias: não sei o ROAS mínimo."}${real != null ? ` ROAS dele hoje: <b>${roasF(real)}</b>.` : " Ele ainda não teve anúncio no período."}`;
+    $("nv-nome").value = `${sku} individual`;
+    $("ger-valor").value = min ? roasF(Math.ceil(min * 2.4) / 2) : "";
+    const A = gerItens("anuncio").filter((a) => a.nome === sku && gerAtivo(a) && a.campanha_estado === "ENABLED");
+    $("nv-pausar").innerHTML = A.length ? `<p class="nota">Este produto já está em outra campanha. Se quiser mover em vez de só adicionar, marque:</p>` + A.map((a) => `<label class="linha-check"><input type="checkbox" value="${esc(a.id)}"> Pausar só este produto na campanha ${esc(a.campanha)}</label>`).join("") : "";
+    gerAlertaRoas(parseBR($("ger-valor").value), min, real);
+  });
+  $("ger-valor").addEventListener("input", () => gerAlertaRoas(parseBR($("ger-valor").value), min, real));
+  $("modal-corpo").querySelector("[data-ok]").addEventListener("click", (e) => {
+    const sku = $("nv-sku").value; if (!sku) return ($("ger-erro").textContent = "Escolha o produto.");
+    gerEnviar(e.target, [{ p_sku: sku, p_nome: $("nv-nome").value, p_orcamento: parseBR($("nv-orc").value), p_lance: parseBR($("nv-lance").value), p_roas: parseBR($("ger-valor").value),
+      p_pausar: [...$("nv-pausar").querySelectorAll("input:checked")].map((i) => i.value) }], "amz_ads_propor_campanha");
+  });
+}
+$("ads-ger-nova").addEventListener("click", gerModalNova);
 function gerModal(acao, x) {
   if (!x) return;
+  if (acao === "roas") return gerModalRoas(x);
   const l = GER.dados.limites, onde = x.tipo === "campanha" ? "" : ` · campanha ${x.campanha || "?"}`;
   const pctL = acao === "orcamento" ? l.orcamento_pct : l.lance_pct, v = Number(x.valor || 0), num = (n) => n.toFixed(2).replace(".", ",");
   const tit = { pausar: "Pausar", ativar: "Ativar", orcamento: "Mudar orçamento diário", lance: "Mudar lance" }[acao];
