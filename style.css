@@ -571,3 +571,14 @@ button, input, select, textarea { font-variant-numeric: tabular-nums !important;
 .ger-barra { display: block; height: 5px; min-width: 110px; margin: 5px 0 3px; border-radius: 99px; background: rgba(255,255,255,.1); overflow: hidden; }
 .ger-barra i { display: block; height: 100%; border-radius: 99px; background: var(--verde); }
 .ger-barra.a i { background: var(--ambar); } .ger-barra.r i { background: var(--rosa); }
+
+/* Amazon: estoque no FBA e envio */
+#fba-card button.chip.ativo { color: #04060c; background: var(--ciano); border-color: var(--ciano); } #fba-card button.chip.ativo b { color: inherit; }
+.fba-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 13px; color: var(--suave); margin: 6px 0 12px; }
+.fba-ctl .chips { margin: 0; } .fba-ctl label, .fba-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--suave); }
+.fba-ctl input[type=number] { width: 72px; margin: 0; padding: 6px 8px; }
+.fba-barra { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 10px; border: 1px solid var(--borda); border-radius: 10px; font-size: 14px; }
+#fba-card input[type=checkbox] { width: 16px; height: 16px; margin: 0; padding: 0; accent-color: var(--ciano); }
+#t-fba td.num small { display: block; color: var(--suave); font-size: 11px; margin-top: 2px; } #t-fba td.num small.alerta { color: var(--ambar); }
+#t-fba tr.fba-sel td { background: rgba(34,227,245,.06); }
+#t-fba input.fba-qtd { width: 84px; margin: 0; padding: 6px 8px; text-align: right; }

@@ -1465,6 +1465,9 @@ function renderCnEstoque() {
   const det = (m) => Object.entries(m || {}).map(([k, v]) => `${ROT_INDISP[k] || k} ${v}`).join(", ");
   const temCanal = CN.canal === "Mercado Livre" || CN.canal === "Amazon";
   $("cn-est-canal").classList.toggle("sem-dados", !temCanal);
+  const fba = CN.canal === "Amazon"; // a Amazon tem quadro próprio: estoque + envio
+  $("cn-est-canal").classList.toggle("hidden", fba); $("fba-card").classList.toggle("hidden", !fba);
+  if (fba) fbaCarregar();
   if (temCanal) {
     const ml = CN.canal === "Mercado Livre", L = filtra(cnLinhasEstoque());
     $("cn-est-titulo").textContent = ml ? "Estoque no Full" : "Estoque no FBA";
@@ -1489,6 +1492,162 @@ function renderCnEstoque() {
       <td class="num">${e.reservado ? int(e.reservado) : "—"}</td><td class="num">${Number(e.venda_dia || 0).toLocaleString("pt-BR")}</td>
       <td class="num">${seloCob(e.cobertura_dias, e.venda_dia)}</td></tr>`).join("") : `<tr><td colspan="6">Sem dados.</td></tr>`);
 }
+
+/* ---------- Amazon: estoque no FBA + envio para a expedição ---------- */
+const FBA = { dados: null, lido: 0, filtro: "atencao", media: 30, dias: 30, sel: {}, qtd: {}, comQtd: true };
+try { const g = JSON.parse(localStorage.getItem("balsam_fba_envio") || "{}"); ["media", "dias", "sel", "qtd", "comQtd"].forEach((k) => { if (g[k] != null) FBA[k] = g[k]; }); } catch { /* sem rascunho salvo */ }
+const fbaSalvar = () => { try { localStorage.setItem("balsam_fba_envio", JSON.stringify({ media: FBA.media, dias: FBA.dias, sel: FBA.sel, qtd: FBA.qtd, comQtd: FBA.comQtd })); } catch { /* navegador sem espaço */ } };
+async function fbaCarregar() {
+  if (FBA.dados && Date.now() - FBA.lido < 5 * 60e3) return renderFba();
+  if (FBA.lendo) return;
+  FBA.lendo = true;
+  if (!FBA.dados) $("t-fba").innerHTML = "<tr><td>Carregando…</td></tr>";
+  const { data, error } = await sb.rpc("fba_envio_painel");
+  FBA.lendo = false;
+  if (error) { if (!FBA.dados) $("t-fba").innerHTML = `<tr><td>Não foi possível ler o estoque do FBA: ${esc(error.message)}</td></tr>`; return; }
+  FBA.dados = data; FBA.lido = Date.now(); renderFba();
+}
+const fbaMedia = (e) => Number(e["m" + FBA.media] || 0);
+const fbaCob = (un, m) => (m > 0 ? Math.floor(un / m) : null);
+const fbaSugestao = (e) => fbaAntigo(e) ? 0 : Math.max(0, Math.ceil(Math.round(fbaMedia(e) * FBA.dias * 100) / 100 - e.disponivel - e.entrada));
+const fbaQtd = (e) => (FBA.qtd[e.sku] != null ? Number(FBA.qtd[e.sku]) : fbaSugestao(e));
+// SKU trocado: o mesmo anúncio (ASIN) tem outro SKU com venda mais recente ou com estoque, e este já zerou.
+function fbaAntigo(e) {
+  if (e.disponivel + e.entrada > 0) return false;
+  return FBA.dados.itens.some((o) => o.sku !== e.sku && o.asin && o.asin === e.asin && (o.disponivel + o.entrada > 0 || String(o.ult_venda || "") > String(e.ult_venda || "")));
+}
+function fbaSituacao(e) {
+  const m = fbaMedia(e), c = fbaCob(e.disponivel, m);
+  if (fbaAntigo(e)) return ["antigo", "SKU antigo", "n"];
+  if (!(m > 0)) return ["parado", e.disponivel > 0 ? "sem vendas" : "sem estoque", "n"];
+  if (e.disponivel <= 0) return ["ruptura", "Ruptura", "r"];
+  if (c <= 15) return ["acabando", "Acabando", c <= 7 ? "r" : "a"];
+  return ["ok", c > 90 ? "Excesso" : "Ok", c > 90 ? "n" : "v"];
+}
+const FBA_FILTROS = {
+  atencao: ["Ruptura e acabando", (e) => ["ruptura", "acabando"].includes(e._s[0])], ruptura: ["Ruptura", (e) => e._s[0] === "ruptura"],
+  acabando: ["Acabando (até 15 dias)", (e) => e._s[0] === "acabando"], caminho: ["A caminho", (e) => e.entrada > 0],
+  enviar: ["Com sugestão de envio", (e) => e._s[0] !== "antigo" && fbaSugestao(e) > 0], marcados: ["Marcados", (e) => FBA.sel[e.sku]], todos: ["Todos", () => true],
+};
+function fbaLinhas() {
+  const q = $("fba-busca").value.trim().toLowerCase();
+  return FBA.dados.itens.map((e) => ({ ...e, _s: fbaSituacao(e) }))
+    .filter((e) => (q ? `${e.sku} ${e.produto} ${e.asin}`.toLowerCase().includes(q) : FBA_FILTROS[FBA.filtro][1](e)))
+    .sort((a, b) => (a._s[0] === "antigo") - (b._s[0] === "antigo") || (fbaCob(a.disponivel, fbaMedia(a)) ?? 1e6) - (fbaCob(b.disponivel, fbaMedia(b)) ?? 1e6) || fbaMedia(b) - fbaMedia(a));
+}
+const fbaMarcados = () => FBA.dados.itens.filter((e) => FBA.sel[e.sku]).sort((a, b) => a.sku.localeCompare(b.sku, "pt-BR", { numeric: true }));
+const fbaDet = (d, rot) => Object.entries(rot).filter(([k]) => Number(d?.[k]) > 0).map(([k, r]) => `${int(d[k])} ${r}`).join(" · ");
+function fbaResumo() {
+  const M = fbaMarcados(), acima = M.filter((e) => e.deposito != null && fbaQtd(e) > Number(e.deposito)).length, zero = M.filter((e) => !(fbaQtd(e) > 0)).length;
+  $("fba-resumo").innerHTML = M.length ? `<b>${int(M.length)}</b> produto${M.length > 1 ? "s" : ""} marcado${M.length > 1 ? "s" : ""} · <b>${int(M.reduce((s, e) => s + fbaQtd(e), 0))}</b> unidades`
+    + (acima ? ` · <span class="alerta">${int(acima)} acima do saldo do depósito</span>` : "") + (zero ? ` · <span class="alerta">${int(zero)} com quantidade zero</span>` : "")
+    : `<span class="vs">Marque os produtos do envio e ajuste as quantidades.</span>`;
+  $("fba-planilha").disabled = !M.length;
+}
+function fbaAvisoDep(e) {
+  if (e.deposito == null) return "";
+  const dep = Math.max(0, Number(e.deposito));
+  return fbaQtd(e) > dep ? `<small class="alerta">só ${int(dep)} no depósito · <a href="#" class="mini-link" data-usar="${dep}">usar ${int(dep)}</a></small>` : "";
+}
+function renderFba() {
+  const d = FBA.dados; if (!d) return;
+  const todos = d.itens.map((e) => ({ ...e, _s: fbaSituacao(e) }));
+  $("fba-nota").textContent = "Sugestão de envio = venda por dia × dias de cobertura − disponível − a caminho. A média só conta os dias em que o produto tinha estoque no FBA."
+    + (d.estoque_em ? ` Estoque lido em ${dataHoraBr(d.estoque_em)}.` : "") + (d.vendas_em ? ` Vendas lidas em ${dataHoraBr(d.vendas_em)}.` : "");
+  $("fba-filtros").innerHTML = Object.entries(FBA_FILTROS).map(([k, [rot, f]]) => `<button class="chip${FBA.filtro === k ? " ativo" : ""}" data-f="${k}">${rot} <b>${int(todos.filter(f).length)}</b></button>`).join("");
+  $("fba-media").innerHTML = [7, 15, 30].map((n) => `<button class="chip${FBA.media === n ? " ativo" : ""}" data-n="${n}">${n} dias</button>`).join("");
+  $("fba-dias").innerHTML = [7, 15, 30].map((n) => `<button class="chip${FBA.dias === n ? " ativo" : ""}" data-n="${n}">${n} dias</button>`).join("");
+  if (document.activeElement !== $("fba-dias-n")) $("fba-dias-n").value = FBA.dias;
+  $("fba-com-qtd").checked = FBA.comQtd;
+  const L = fbaLinhas();
+  $("t-fba").innerHTML = `<tr><th></th><th>Produto</th><th>Situação</th><th class="num">Disponível</th><th class="num">A caminho</th><th class="num">Venda/dia</th><th class="num">Cobertura</th><th class="num">Com o que chega</th><th class="num">No depósito</th><th class="num">Enviar</th></tr>`
+    + (L.length ? L.map((e) => {
+      const m = fbaMedia(e), base = Number(e["d" + FBA.media] || 0), c2 = fbaCob(e.disponivel + e.entrada, m), ed = FBA.qtd[e.sku] != null;
+      return `<tr data-sku="${esc(e.sku)}"${FBA.sel[e.sku] ? ' class="fba-sel"' : ""}><td><input type="checkbox" data-sel aria-label="Marcar ${esc(e.sku)}"${FBA.sel[e.sku] ? " checked" : ""}></td>
+        <td class="prod">${esc(e.produto || "")}<small>${esc(e.sku)} · ${esc(e.asin || "")}</small></td>
+        <td><span class="selo ${e._s[2]}">${e._s[1]}</span></td>
+        <td class="num">${int(e.disponivel)}${e.reservado ? `<small title="${esc(fbaDet(e.reservado_det, { pedidos: "em pedidos de clientes", transferencia: "em transferência entre centros", processando: "em processamento" }))}">+${int(e.reservado)} reservadas</small>` : ""}${e.indisponivel ? `<small>${int(e.indisponivel)} com problema</small>` : ""}</td>
+        <td class="num">${e.entrada ? int(e.entrada) : "—"}${e.entrada ? `<small>${esc(fbaDet(e.entrada_det, { criado: "ainda não enviadas", enviado: "em trânsito", recebendo: "em recebimento" }))}</small>` : ""}</td>
+        <td class="num">${m.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}${m > 0 && base < FBA.media ? `<small${base < 5 ? ' class="alerta"' : ""}>${int(base)} dia${base === 1 ? "" : "s"} com estoque</small>` : ""}</td>
+        <td class="num">${m > 0 ? `<span class="selo ${e.disponivel <= 0 ? "r" : e._s[2]}">${int(fbaCob(e.disponivel, m))} dias</span>` : "—"}</td>
+        <td class="num">${c2 == null ? "—" : `${int(c2)} dias`}</td>
+        <td class="num">${e.deposito == null ? '<span class="vs" title="Este SKU da Amazon não existe no Tiny nem em Kits e variações">sem vínculo</span>' : int(e.deposito)}</td>
+        <td class="num"><input class="fba-qtd" data-qtd type="number" min="0" step="1" inputmode="numeric" aria-label="Quantidade a enviar de ${esc(e.sku)}" value="${fbaQtd(e)}">
+          <span data-info>${ed ? `<small>sugerido ${int(fbaSugestao(e))} · <a href="#" class="mini-link" data-voltar>voltar</a></small>` : ""}${fbaAvisoDep(e)}</span></td></tr>`;
+    }).join("") : `<tr><td colspan="10">${$("fba-busca").value ? "Nada encontrado." : "Nenhum produto neste filtro."}</td></tr>`);
+  fbaResumo();
+}
+const fbaMudou = () => { fbaSalvar(); renderFba(); };
+$("fba-busca").addEventListener("input", () => renderFba());
+$("fba-filtros").addEventListener("click", (ev) => { const b = ev.target.closest("[data-f]"); if (b) { FBA.filtro = b.dataset.f; renderFba(); } });
+$("fba-media").addEventListener("click", (ev) => { const b = ev.target.closest("[data-n]"); if (b) { FBA.media = Number(b.dataset.n); fbaMudou(); } });
+$("fba-dias").addEventListener("click", (ev) => { const b = ev.target.closest("[data-n]"); if (b) { FBA.dias = Number(b.dataset.n); $("fba-dias-n").value = FBA.dias; fbaMudou(); } });
+$("fba-dias-n").addEventListener("input", (ev) => { const n = Math.round(Number(ev.target.value)); if (n >= 1 && n <= 180) { FBA.dias = n; fbaMudou(); } });
+$("fba-com-qtd").addEventListener("change", (ev) => { FBA.comQtd = ev.target.checked; fbaSalvar(); });
+$("fba-sugeridos").addEventListener("click", () => { if (!FBA.dados) return; fbaLinhas().forEach((e) => { if (e._s[0] !== "antigo" && fbaQtd(e) > 0) FBA.sel[e.sku] = true; }); fbaMudou(); });
+$("fba-limpar").addEventListener("click", () => { if (!FBA.dados) return; FBA.sel = {}; FBA.qtd = {}; fbaMudou(); });
+$("t-fba").addEventListener("change", (ev) => {
+  const sku = ev.target.closest("tr")?.dataset.sku; if (!sku) return;
+  if (ev.target.matches("[data-sel]")) { if (ev.target.checked) FBA.sel[sku] = true; else delete FBA.sel[sku]; fbaSalvar(); ev.target.closest("tr").classList.toggle("fba-sel", ev.target.checked); fbaResumo(); }
+});
+// Digitar a quantidade marca o produto; a tabela não é refeita para o cursor não sair do campo.
+$("t-fba").addEventListener("input", (ev) => {
+  if (!ev.target.matches("[data-qtd]")) return;
+  const tr = ev.target.closest("tr"), sku = tr.dataset.sku, e = FBA.dados.itens.find((x) => x.sku === sku);
+  FBA.qtd[sku] = Math.max(0, Math.round(Number(ev.target.value) || 0));
+  if (FBA.qtd[sku] > 0) FBA.sel[sku] = true;
+  tr.querySelector("[data-sel]").checked = !!FBA.sel[sku]; tr.classList.toggle("fba-sel", !!FBA.sel[sku]);
+  tr.querySelector("[data-info]").innerHTML = `<small>sugerido ${int(fbaSugestao(e))} · <a href="#" class="mini-link" data-voltar>voltar</a></small>${fbaAvisoDep(e)}`;
+  fbaSalvar(); fbaResumo();
+});
+$("t-fba").addEventListener("click", (ev) => {
+  const a = ev.target.closest("[data-usar],[data-voltar]"); if (!a) return;
+  ev.preventDefault(); const sku = a.closest("tr").dataset.sku;
+  if (a.dataset.usar != null) FBA.qtd[sku] = Number(a.dataset.usar); else delete FBA.qtd[sku];
+  fbaMudou();
+});
+$("fba-csv").addEventListener("click", () => {
+  if (!FBA.dados) return;
+  const f = (v) => String(v ?? "").replace(/[;\n]/g, " "), n = (v) => String(v ?? "").replace(".", ",");
+  const linhas = [["SKU", "ASIN", "Produto", "Situacao", "Disponivel", "Reservado", "Indisponivel", "A caminho", "Venda/dia 7", "Venda/dia 15", "Venda/dia 30", "Cobertura (dias)", "No deposito", "Enviar", "Marcado"].join(";")]
+    .concat(fbaLinhas().map((e) => ['="' + f(e.sku) + '"', e.asin, f(e.produto), e._s[1], e.disponivel, e.reservado, e.indisponivel, e.entrada, n(e.m7), n(e.m15), n(e.m30), fbaCob(e.disponivel, fbaMedia(e)) ?? "", n(e.deposito), fbaQtd(e), FBA.sel[e.sku] ? "sim" : ""].join(";")));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + linhas.join("\n")], { type: "text/csv;charset=utf-8" })); a.download = `estoque_fba_${iso(new Date())}.csv`; a.click();
+});
+// Preenche o modelo da expedição (modelo-envio-fba.xlsx): SKU, produto e, se marcado, a quantidade. O resto fica em branco.
+function fbaPreencher(ws, itens, comQtd) {
+  const INI = 3, CABEM = 19, extra = Math.max(0, itens.length - CABEM);
+  if (extra) ws.duplicateRow(20, extra, true);
+  const fim = INI + CABEM + extra - 1, estilo = ws.getCell("A4").style, estiloB = ws.getCell("B4").style;
+  for (let r = INI; r <= fim; r++) {
+    const it = itens[r - INI], [a, b, c] = ["A", "B", "C"].map((x) => ws.getCell(x + r));
+    // SKU sempre como texto: "2289-1" como número o Excel transforma em data
+    a.style = { ...estilo, numFmt: "@", alignment: { horizontal: "center", vertical: "middle" } };
+    b.style = { ...estiloB, alignment: { wrapText: true, vertical: "middle" } };
+    c.style = { ...c.style, alignment: { horizontal: "center", vertical: "middle" } };
+    a.value = it ? it.sku : null; b.value = it ? it.nome : null; c.value = it && comQtd ? it.qtd : null;
+    ws.getRow(r).height = it && it.nome.length > 44 ? 30 : 20;
+  }
+  ws.getCell("C" + (fim + 1)).value = comQtd ? { formula: `SUM(C${INI}:C${fim})`, result: itens.reduce((s, i) => s + i.qtd, 0) } : null;
+  ws.getColumn(1).width = 19; ws.getColumn(2).width = 46;
+  ws.pageSetup = { ...ws.pageSetup, paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 } };
+}
+const fbaNome = (p) => { const n = String(p || "").split(" | ")[0].trim(); return n.length > 88 ? n.slice(0, 87).replace(/\s+\S*$/, "") + "…" : n; };
+async function fbaBaixar() {
+  const M = fbaMarcados().map((e) => ({ sku: e.sku, nome: fbaNome(e.produto), qtd: fbaQtd(e) })); if (!M.length) return;
+  const bt = $("fba-planilha"), rot = bt.textContent; bt.disabled = true; bt.textContent = "Gerando…";
+  try {
+    if (!window.ExcelJS) await new Promise((ok, erro) => { const s = document.createElement("script"); s.src = "https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"; s.onload = ok; s.onerror = () => { s.remove(); erro(new Error("sem conexão com a biblioteca de planilhas")); }; document.head.append(s); });
+    const r = await fetch("modelo-envio-fba.xlsx?v=1"); if (!r.ok) throw new Error("modelo da planilha não encontrado");
+    const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await r.arrayBuffer());
+    fbaPreencher(wb.worksheets[0], M, FBA.comQtd);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    a.download = `envio_full_amazon_${iso(new Date())}.xlsx`; a.click(); aviso("");
+  } catch (e) { aviso("Não foi possível gerar a planilha: " + e.message); }
+  bt.disabled = false; bt.textContent = rot;
+}
+$("fba-planilha").addEventListener("click", fbaBaixar);
 
 function renderCnDev() {
   const d = CN.dados;
