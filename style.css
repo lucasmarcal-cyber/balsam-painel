@@ -586,3 +586,9 @@ button, input, select, textarea { font-variant-numeric: tabular-nums !important;
 .fba-ord i { font-style: normal; display: inline-block; width: 1em; text-align: center; opacity: .55; } .fba-ord.ativo i { opacity: 1; }
 #t-fba td.num small { white-space: normal; max-width: 150px; margin-left: auto; } #t-fba td.prod { min-width: 210px; }
 #t-fba td.num [data-info] small { max-width: 190px; } #t-fba td small .mini-link { font-size: 11px; }
+.modal-card:has(.fba-det) { width: min(920px, 100%); }
+.fba-det h2 { margin-bottom: 4px; padding-right: 40px; } .fba-det p { margin: 0 0 10px; } .fba-det .kpis { margin: 10px 0; } .fba-det .kpi b { font-size: 20px; } .fba-det .card.kpi { padding: 12px; }
+.fba-graf { height: 240px; } .fba-det button.chip.ativo { color: #04060c; background: var(--ciano); border-color: var(--ciano); } .fba-det td small { display: block; color: var(--suave); font-size: 11px; }
+#t-fba a.mini-link.sobe { color: var(--verde); } #t-fba a.mini-link.desce { color: var(--rosa); }
+.fba-ver-ctl { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; margin: 12px 0 8px; } .fba-ver-ctl .chips { margin: 0; }
+#modal-corpo .fba-comp { display: block; margin: 0; font-size: 13px; color: var(--suave); } #modal-corpo .fba-comp input { width: auto; margin: 0 4px 0 0; padding: 0; } .fba-comp small { display: block; font-size: 12px; } #modal-corpo .fba-comp.ativo { color: var(--texto); }

@@ -1581,6 +1581,12 @@ function fbaDura(e) {
   const m = fbaMedia(e), q = fbaQtd(e); if (!(m > 0)) return '<span class="vs">sem vendas</span>';
   return `<b>${q > 0 ? fbaTempo(fbaCob(q, m)) : "—"}</b><small>${fbaTempo(fbaCob(e.disponivel + e.entrada + q, m))} no total</small>`;
 }
+// Ritmo dos últimos 7 dias com estoque bem diferente da média de 30: vale abrir o produto antes de decidir.
+function fbaTendencia(e) {
+  const c = Number(e.m7 || 0), l = Number(e.m30 || 0); if (!(l > 0) || Math.max(c, l) * 7 < 4) return "";
+  const v = c / l; if (v > 0.7 && v < 1.3) return "";
+  return `<small><a href="#" class="mini-link ${v >= 1.3 ? "sobe" : "desce"}" data-ver title="Média dos últimos 7 dias com estoque, comparada com a de 30">${v >= 1.3 ? "▲" : "▼"} ${c.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} nos últimos 7</a></small>`;
+}
 function fbaAvisoDep(e) {
   if (e.deposito == null) return "";
   const dep = Math.max(0, Number(e.deposito));
@@ -1601,11 +1607,11 @@ function renderFba() {
     + (L.length ? L.map((e) => {
       const m = fbaMedia(e), base = Number(e["d" + FBA.media] || 0), c2 = fbaCob(e.disponivel + e.entrada, m), ed = FBA.qtd[e.sku] != null;
       return `<tr data-sku="${esc(e.sku)}"${FBA.sel[e.sku] ? ' class="fba-sel"' : ""}><td><input type="checkbox" data-sel aria-label="Marcar ${esc(e.sku)}"${FBA.sel[e.sku] ? " checked" : ""}></td>
-        <td class="prod">${esc(e.produto || "")}<small>${esc(e.sku)} · ${esc(e.asin || e.inventory_id || "")}${e.pausado ? ' · <span class="alerta">anúncio pausado</span>' : ""}</small></td>
+        <td class="prod">${esc(e.produto || "")}<small><a href="#" class="mini-link" data-ver title="Ver as vendas dia a dia">${esc(e.sku)} · ${esc(e.asin || e.inventory_id || "")}</a>${e.pausado ? ' · <span class="alerta">anúncio pausado</span>' : ""}</small></td>
         <td><span class="selo ${e._s[2]}">${e._s[1]}</span></td>
         <td class="num">${int(e.disponivel)}${e.reservado ? `<small title="${esc(fbaDet(e.reservado_det, { pedidos: "em pedidos de clientes", transferencia: "em transferência entre centros", processando: "em processamento" }))}">+${int(e.reservado)} reservadas</small>` : ""}${e.indisponivel ? `<small>${int(e.indisponivel)} com problema</small>` : ""}</td>
         <td class="num">${e.entrada ? int(e.entrada) : "—"}${e.entrada ? `<small>${esc(fbaDet(e.entrada_det, FBA.cfg.det))}</small>` : ""}${e.viagem_em ? `<small>anotado ${esc(dataHoraBr(e.viagem_em))} · <a href="#" class="mini-link" data-tirar="${esc(e.inventory_id)}">limpar</a></small>` : ""}</td>
-        <td class="num">${m.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}${m > 0 && base < FBA.media ? `<small${base < 5 ? ' class="alerta"' : ""}>${int(base)} dia${base === 1 ? "" : "s"} com estoque</small>` : ""}</td>
+        <td class="num">${m.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}${m > 0 && base < FBA.media ? `<small${base < 5 ? ' class="alerta"' : ""}>${int(base)} dia${base === 1 ? "" : "s"} com estoque</small>` : ""}${fbaTendencia(e)}</td>
         <td class="num">${m > 0 ? `<span class="selo ${e.disponivel <= 0 ? "r" : e._s[2]}">${int(fbaCob(e.disponivel, m))} dias</span>` : "—"}</td>
         <td class="num">${c2 == null ? "—" : `${int(c2)} dias`}</td>
         <td class="num">${e.deposito == null ? '<span class="vs" title="Este SKU não existe no Tiny nem em Kits e variações">sem vínculo</span>' : int(e.deposito)}</td>
@@ -1614,6 +1620,64 @@ function renderFba() {
         <td class="num" data-dura>${fbaDura(e)}</td></tr>`;
     }).join("") : `<tr><td colspan="11">${$("fba-busca").value ? "Nada encontrado." : "Nenhum produto neste filtro."}</td></tr>`);
   fbaResumo();
+}
+// Janela do produto: venda e estoque dia a dia, resumo do período e quanto enviar em cada ritmo.
+let FBA_VER = null;
+async function fbaVer(sku, porAsin) {
+  const E = FBA, e = E.dados.itens.find((x) => x.sku === sku), canal = Object.keys(FBA_CANAL).find((c) => FBA_CANAL[c].est === E); if (!e) return;
+  const V = FBA_VER = { E, e, dias: null, n: 30, k: "un", ant: false, ano: false, asin: !!porAsin };
+  gerAbrir(`<div class="fba-det"><h2>${esc(e.sku)}</h2><p>${esc(e.produto || "")}</p><p class="nota">Carregando as vendas…</p></div>`);
+  const { data, error } = await sb.rpc("envio_produto_dias", { p_canal: canal, p_chave: E.cfg.anota ? e.inventory_id : porAsin ? "asin:" + e.asin : e.sku });
+  if (V !== FBA_VER || $("modal").classList.contains("hidden")) return;
+  if (error) { $("modal-corpo").querySelector(".nota").textContent = "Não foi possível ler as vendas: " + error.message; return; }
+  V.dias = data.dias.map((x) => ({ ...x, lido: x.un != null, un: Number(x.un || 0), valor: Number(x.valor || 0) })); V.skus = data.skus || []; V.hoje = V.dias.pop(); // hoje é parcial: fica fora das médias
+  fbaVerTela();
+}
+function fbaVerTela() {
+  const V = FBA_VER, e = V.e, D = V.dias, n = V.n, soma = (L, k) => L.reduce((s, x) => s + x[k], 0), num = (v) => v.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+  // n dias terminando `atras` dias antes de ontem; nulo se algum dia desse período ainda não foi lido
+  const janela = (k, atras) => { const L = D.slice(Math.max(0, D.length - atras - k), D.length - atras); return D.length - atras >= k && L.every((x) => x.lido) ? L : null; };
+  const P = janela(n, 0) || D.slice(-n), A = janela(n, n), Y = janela(n, 365);
+  const cols = [7, 30, 90].map((k) => [k, janela(k, 0)]).filter(([, L]) => L);
+  const lin = (rot, f) => `<tr><td>${rot}</td>${cols.map(([k, L]) => `<td class="num">${f(L, k)}</td>`).join("")}</tr>`;
+  const resumo = `<table class="tabela"><tr><th></th>${cols.map(([k]) => `<th class="num">Últimos ${k} dias</th>`).join("")}</tr>
+    ${lin("Unidades vendidas", (L) => `<b>${int(soma(L, "un"))}</b>`)}${lin("Vendas", (L) => brl(soma(L, "valor")))}${lin("Preço médio", (L) => (soma(L, "un") ? brl(soma(L, "valor") / soma(L, "un")) : "—"))}
+    ${lin("Média por dia corrido", (L, k) => num(soma(L, "un") / k))}${lin("Dias que terminaram sem estoque", (L) => { const c = L.filter((x) => x.est != null); return c.length ? int(c.filter((x) => x.est <= 0).length) + (c.length < L.length ? `<small>estoque conhecido em ${int(c.length)} dias</small>` : "") : "—"; })}</table>`;
+  const perLeg = (id, rot, L, on) => (L ? `<label class="fba-comp${on ? " ativo" : ""}"><input type="checkbox" data-comp="${id}"${on ? " checked" : ""}> ${rot}<small>${int(soma(L, "un"))} un. · ${brl(soma(L, "valor"))}</small></label>` : "");
+  // ritmos: os mesmos da tabela e, para produto novo, só a partir da primeira venda
+  const V90 = D.slice(-90), i1 = V90.findIndex((x) => x.un > 0), R = [7, 15, 30].map((k) => [`Últimos ${k} dias com estoque`, Number(e["m" + k] || 0), Number(e["d" + k] || 0), k]).filter(([, , d, k], i) => d > 0 && (i === 0 || d > [7, 15, 30][i - 1]));
+  if (i1 >= 15 && V90.length - i1 <= 45) { const L = V90.slice(i1).filter((x) => x.un > 0 || x.est == null || x.est > 0); R.push([`Desde a 1ª venda (${V90[i1].d.slice(8, 10) + "/" + V90[i1].d.slice(5, 7)}), nos dias com estoque`, soma(L, "un") / L.length, L.length, 0]); }
+  const cobre = V.E.dias, qt = (m) => Math.max(0, Math.ceil(Math.round(m * cobre * 100) / 100 - e.disponivel - e.entrada));
+  const link = V.E.cfg.anota ? `https://produto.mercadolivre.com.br/${String(e.anuncios || "").split(",")[0].trim().replace("MLB", "MLB-")}` : `https://www.amazon.com.br/dp/${encodeURIComponent(e.asin || "")}`;
+  $("modal-corpo").innerHTML = `<div class="fba-det"><h2>${esc(e.sku)} ${abrirLink(link, "abrir anúncio")}</h2><p>${esc(e.produto || "")}</p>
+    ${V.skus.length > 1 ? `<div class="chips" id="fba-ver-asin"><button class="chip${V.asin ? "" : " ativo"}" data-asin="">Só o SKU ${esc(e.sku)}</button><button class="chip${V.asin ? " ativo" : ""}" data-asin="1">Anúncio inteiro (${V.skus.map(esc).join(" + ")})</button></div>` : ""}
+    <div class="rolagem">${resumo}</div>
+    <div class="fba-ver-ctl"><div class="chips" id="fba-ver-k">${[["un", "Unidades"], ["valor", "Vendas (R$)"]].map(([k, t]) => `<button class="chip${V.k === k ? " ativo" : ""}" data-k="${k}">${t}</button>`).join("")}</div>
+      <div class="chips" id="fba-ver-n">${[7, 15, 30, 60, 90].filter((k) => janela(k, 0)).map((k) => `<button class="chip${n === k ? " ativo" : ""}" data-n="${k}">${k} dias</button>`).join("")}</div></div>
+    <div class="fba-graf"><canvas id="g-fba"></canvas></div>
+    <div class="fba-ver-ctl"><span class="fba-comp ativo">Últimos ${n} dias<small>${int(soma(P, "un"))} un. · ${brl(soma(P, "valor"))}</small></span>${perLeg("ant", `${n} dias anteriores`, A, V.ant)}${perLeg("ano", "Mesmos dias no ano passado", Y, V.ano)}</div>
+    <p class="nota">Faixa vermelha = dia que terminou sem estoque. ${V.E.cfg.anota ? "Só vendas enviadas pelo Full." : "Vendas pela data do pedido."} Hoje (${int(V.hoje.un)} un. até agora) fica de fora porque o dia não terminou.</p>
+    <table class="tabela"><tr><th>Ritmo de venda</th><th class="num">Por dia</th><th class="num">Enviar para ${int(cobre)} dias</th><th></th></tr>
+      ${R.length ? R.map(([rot, m, d, k]) => `<tr><td>${rot}<small>${int(d)} dia${d === 1 ? "" : "s"} contado${d === 1 ? "" : "s"}${k === V.E.media ? " · é o da tabela" : ""}</small></td><td class="num">${num(m)}</td><td class="num"><b>${int(qt(m))}</b></td><td class="num"><button class="mini" data-usa="${qt(m)}">Usar ${int(qt(m))}</button></td></tr>`).join("") : `<tr><td colspan="4">Sem vendas para calcular o ritmo.</td></tr>`}</table>
+    <p class="nota">Já desconta ${int(e.disponivel)} disponíveis e ${int(e.entrada)} a caminho.${e.deposito != null ? ` No depósito: ${int(e.deposito)}.` : ""}</p></div>`;
+  $("fba-ver-n").addEventListener("click", (ev) => { const b = ev.target.closest("[data-n]"); if (b) { V.n = Number(b.dataset.n); fbaVerTela(); } });
+  $("fba-ver-asin")?.addEventListener("click", (ev) => { const b = ev.target.closest("[data-asin]"); if (b) fbaVer(e.sku, !!b.dataset.asin); });
+  $("fba-ver-k").addEventListener("click", (ev) => { const b = ev.target.closest("[data-k]"); if (b) { V.k = b.dataset.k; fbaVerTela(); } });
+  $("modal-corpo").querySelectorAll("[data-comp]").forEach((c) => c.addEventListener("change", () => { V[c.dataset.comp] = c.checked; fbaVerTela(); }));
+  $("modal-corpo").querySelectorAll("[data-usa]").forEach((b) => b.addEventListener("click", () => {
+    const q = Number(b.dataset.usa); V.E.qtd[e.sku] = q; if (q > 0) V.E.sel[e.sku] = true; gerFechar(); if (V.E === FBA) fbaMudou();
+  }));
+  const falta = { id: "falta", beforeDatasetsDraw(c) { const { ctx, chartArea: a, scales: { x } } = c, w = x.width / P.length; ctx.save(); ctx.fillStyle = "rgba(255,92,138,.13)"; P.forEach((d, i) => { if (d.est != null && d.est <= 0) ctx.fillRect(x.getPixelForValue(i) - w / 2, a.top, w, a.height); }); ctx.restore(); } };
+  graficos.fba?.destroy();
+  graficos.fba = new Chart($("g-fba"), { plugins: [falta],
+    data: { labels: P.map((x) => x.d.slice(8, 10) + "/" + x.d.slice(5, 7)), datasets: [
+      { type: "bar", label: V.k === "un" ? "Unidades vendidas" : "Vendas", data: P.map((x) => x[V.k]), backgroundColor: cor(V.E.cfg.anota ? "Mercado Livre" : "Amazon"), borderRadius: 3, yAxisID: "y", order: 2 },
+      { type: "line", label: "Estoque no fim do dia", data: P.map((x) => x.est), borderColor: "#3ef0a1", backgroundColor: "#3ef0a1", borderDash: [5, 4], pointRadius: 0, tension: 0.2, yAxisID: "y1", order: 1 },
+      ...(V.ant && A ? [{ type: "line", label: `${n} dias anteriores`, data: A.map((x) => x[V.k]), borderColor: "#c084fc", backgroundColor: "#c084fc", pointRadius: 0, tension: 0.2, yAxisID: "y", order: 1 }] : []),
+      ...(V.ano && Y ? [{ type: "line", label: "Ano passado", data: Y.map((x) => x[V.k]), borderColor: "#e6ecff", backgroundColor: "#e6ecff", pointRadius: 0, tension: 0.2, yAxisID: "y", order: 1 }] : [])] },
+    options: { animation: false, maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, plugins: { legend: { position: "bottom", labels: { boxWidth: 10, boxHeight: 10 } },
+      tooltip: { callbacks: { label: (c) => ` ${c.dataset.label}: ${c.dataset.yAxisID === "y" && V.k === "valor" ? brl(c.raw) : int(c.raw)}`, afterBody: (it) => (V.k === "un" ? brl(P[it[0].dataIndex].valor) : `${int(P[it[0].dataIndex].un)} un.`) } } },
+      scales: { x: { grid: { display: false } }, y: { beginAtZero: true, ticks: { precision: 0 }, title: { display: true, text: V.k === "un" ? "unidades" : "R$" } }, y1: { beginAtZero: true, position: "right", grid: { display: false }, ticks: { precision: 0 }, title: { display: true, text: "estoque" } } } } });
 }
 const fbaMudou = () => { fbaSalvar(); renderFba(); };
 $("fba-busca").addEventListener("input", () => renderFba());
@@ -1642,6 +1706,8 @@ $("t-fba").addEventListener("input", (ev) => {
 $("t-fba").addEventListener("click", (ev) => {
   const o = ev.target.closest("[data-ord]");
   if (o) { const k = o.dataset.ord, d = FBA.ordem?.k === k ? FBA.ordem.d : 0; FBA.ordem = d < 0 ? { k, d: 1 } : d > 0 ? null : { k, d: -1 }; renderFba(); return; }
+  const ver = ev.target.closest("[data-ver]");
+  if (ver) { ev.preventDefault(); fbaVer(ver.closest("tr").dataset.sku); return; }
   const t = ev.target.closest("[data-tirar]");
   if (t) { ev.preventDefault(); sb.rpc("full_envio_limpar", { p_inventory_id: t.dataset.tirar }).then(({ error }) => { if (error) aviso("Não foi possível limpar: " + error.message); else fbaCarregar(true); }); return; }
   const a = ev.target.closest("[data-usar],[data-voltar]"); if (!a) return;
