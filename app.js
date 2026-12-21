@@ -1503,11 +1503,11 @@ const FBA_CANAL = {
     nota: " A caminho = em transferência entre centros + os envios que você anotar aqui, porque o Mercado Livre não informa o que ainda está em viagem." },
 };
 Object.values(FBA_CANAL).forEach((c) => {
-  c.est = { cfg: c, dados: null, lido: 0, filtro: "atencao", ordem: null, media: 30, dias: 30, sel: {}, qtd: {}, zer: {}, comQtd: true }; // zer = zerados um a um: "Marcar sugeridos" não traz de volta
-  try { const g = JSON.parse(localStorage.getItem(c.guarda) || "{}"); ["media", "dias", "sel", "qtd", "zer", "comQtd"].forEach((k) => { if (g[k] != null) c.est[k] = g[k]; }); } catch { /* sem rascunho salvo */ }
+  c.est = { cfg: c, dados: null, lido: 0, filtro: "atencao", ordem: null, media: 30, dias: 30, sel: {}, qtd: {}, zer: {}, topo: null, comQtd: true }; // topo = marcados que ficam em cima; zer = zerados um a um: "Marcar sugeridos" não traz de volta
+  try { const g = JSON.parse(localStorage.getItem(c.guarda) || "{}"); ["media", "dias", "sel", "qtd", "zer", "topo", "comQtd"].forEach((k) => { if (g[k] != null) c.est[k] = g[k]; }); } catch { /* sem rascunho salvo */ }
 });
 let FBA = FBA_CANAL.Amazon.est;
-const fbaSalvar = () => { try { localStorage.setItem(FBA.cfg.guarda, JSON.stringify({ media: FBA.media, dias: FBA.dias, sel: FBA.sel, qtd: FBA.qtd, zer: FBA.zer, comQtd: FBA.comQtd })); } catch { /* navegador sem espaço */ } };
+const fbaSalvar = () => { try { localStorage.setItem(FBA.cfg.guarda, JSON.stringify({ media: FBA.media, dias: FBA.dias, sel: FBA.sel, qtd: FBA.qtd, zer: FBA.zer, topo: FBA.topo, comQtd: FBA.comQtd })); } catch { /* navegador sem espaço */ } };
 function fbaAbrir(canal) {
   const E = FBA_CANAL[canal].est;
   if (E !== FBA) { FBA = E; $("fba-busca").value = ""; $("fba-dias-n").value = E.dias; }
@@ -1560,11 +1560,13 @@ function fbaOrdenar(a, b) {
   const f = FBA_ORD[FBA.ordem.k][1], x = f(a), y = f(b);
   return x == null || y == null ? (x == null) - (y == null) : (x - y) * FBA.ordem.d; // sem valor fica sempre no fim
 }
+// Depois de "Marcar sugeridos", os marcados ficam em cima. A lista é a daquele clique: zerar um produto não tira ele do lugar.
+const fbaTopo = (e) => (FBA.topo?.[e.sku] ? 1 : 0);
 function fbaLinhas() {
   const q = $("fba-busca").value.trim().toLowerCase();
   return FBA.dados.itens.map((e) => ({ ...e, _s: fbaSituacao(e) }))
     .filter((e) => (q ? `${e.sku} ${e.produto} ${e.asin || ""} ${e.inventory_id || ""} ${e.anuncios || ""}`.toLowerCase().includes(q) : FBA_FILTROS[FBA.filtro][1](e)))
-    .sort((a, b) => fbaOrdenar(a, b) || (a._s[0] === "antigo") - (b._s[0] === "antigo") || (fbaCob(a.disponivel, fbaMedia(a)) ?? 1e6) - (fbaCob(b.disponivel, fbaMedia(b)) ?? 1e6) || fbaMedia(b) - fbaMedia(a));
+    .sort((a, b) => fbaTopo(b) - fbaTopo(a) || fbaOrdenar(a, b) || (a._s[0] === "antigo") - (b._s[0] === "antigo") || (fbaCob(a.disponivel, fbaMedia(a)) ?? 1e6) - (fbaCob(b.disponivel, fbaMedia(b)) ?? 1e6) || fbaMedia(b) - fbaMedia(a));
 }
 const fbaMarcados = () => FBA.dados.itens.filter((e) => FBA.sel[e.sku]).sort((a, b) => a.sku.localeCompare(b.sku, "pt-BR", { numeric: true }));
 const fbaDet = (d, rot) => Object.entries(rot).filter(([k]) => Number(d?.[k]) > 0).map(([k, r]) => `${int(d[k])} ${r}`).join(" · ");
@@ -1592,6 +1594,7 @@ function fbaAvisoDep(e) {
   const dep = Math.max(0, Number(e.deposito));
   return fbaQtd(e) > dep ? `<small class="alerta">só ${int(dep)} no depósito · <a href="#" class="mini-link" data-usar="${dep}">usar ${int(dep)}</a></small>` : "";
 }
+const fbaInfo = (e) => (FBA.qtd[e.sku] != null && fbaQtd(e) !== fbaSugestao(e) ? `<small>sugerido ${int(fbaSugestao(e))} · <a href="#" class="mini-link" data-voltar>voltar</a></small>` : "") + fbaAvisoDep(e);
 function renderFba() {
   const d = FBA.dados; if (!d) return;
   const todos = d.itens.map((e) => ({ ...e, _s: fbaSituacao(e) }));
@@ -1604,9 +1607,10 @@ function renderFba() {
   $("fba-com-qtd").checked = FBA.comQtd;
   const L = fbaLinhas();
   $("t-fba").innerHTML = `<tr><th></th><th>Produto</th><th>Situação</th>${Object.keys(FBA_ORD).map(fbaTh).join("")}</tr>`
-    + (L.length ? L.map((e) => {
-      const m = fbaMedia(e), base = Number(e["d" + FBA.media] || 0), c2 = fbaCob(e.disponivel + e.entrada, m), ed = FBA.qtd[e.sku] != null;
-      return `<tr data-sku="${esc(e.sku)}"${FBA.sel[e.sku] ? ' class="fba-sel"' : ""}><td><input type="checkbox" data-sel aria-label="Marcar ${esc(e.sku)}"${FBA.sel[e.sku] ? " checked" : ""}></td>
+    + (L.length ? L.map((e, i) => {
+      const sep = i > 0 && fbaTopo(L[i - 1]) && !fbaTopo(e) ? `<tr class="fba-sep"><td colspan="11">Restante do estoque · digite a quantidade ou marque a caixinha para incluir no envio</td></tr>` : "";
+      const m = fbaMedia(e), base = Number(e["d" + FBA.media] || 0), c2 = fbaCob(e.disponivel + e.entrada, m);
+      return `${sep}<tr data-sku="${esc(e.sku)}"${FBA.sel[e.sku] ? ' class="fba-sel"' : ""}><td><input type="checkbox" data-sel aria-label="Marcar ${esc(e.sku)}"${FBA.sel[e.sku] ? " checked" : ""}></td>
         <td class="prod">${esc(e.produto || "")}<small><a href="#" class="mini-link" data-ver title="Ver as vendas dia a dia">${esc(e.sku)} · ${esc(e.asin || e.inventory_id || "")}</a>${e.pausado ? ' · <span class="alerta">anúncio pausado</span>' : ""}</small></td>
         <td><span class="selo ${e._s[2]}">${e._s[1]}</span></td>
         <td class="num">${int(e.disponivel)}${e.reservado ? `<small title="${esc(fbaDet(e.reservado_det, { pedidos: "em pedidos de clientes", transferencia: "em transferência entre centros", processando: "em processamento" }))}">+${int(e.reservado)} reservadas</small>` : ""}${e.indisponivel ? `<small>${int(e.indisponivel)} com problema</small>` : ""}</td>
@@ -1616,7 +1620,7 @@ function renderFba() {
         <td class="num">${c2 == null ? "—" : `${int(c2)} dias`}</td>
         <td class="num">${e.deposito == null ? '<span class="vs" title="Este SKU não existe no Tiny nem em Kits e variações">sem vínculo</span>' : int(e.deposito)}</td>
         <td class="num"><input class="fba-qtd" data-qtd type="number" min="0" step="1" inputmode="numeric" aria-label="Quantidade a enviar de ${esc(e.sku)}" value="${fbaQtd(e)}"><button class="mini sec fba-zero" data-zerar title="Não enviar este produto"${fbaQtd(e) > 0 ? "" : " disabled"}>Zerar</button>
-          <span data-info>${ed ? `<small>sugerido ${int(fbaSugestao(e))} · <a href="#" class="mini-link" data-voltar>voltar</a></small>` : ""}${fbaAvisoDep(e)}</span></td>
+          <span data-info>${fbaInfo(e)}</span></td>
         <td class="num" data-dura>${fbaDura(e)}</td></tr>`;
     }).join("") : `<tr><td colspan="11">${$("fba-busca").value ? "Nada encontrado." : "Nenhum produto neste filtro."}</td></tr>`);
   fbaResumo();
@@ -1693,42 +1697,50 @@ $("fba-sugeridos").addEventListener("click", () => {
     if (!(fbaQtd(e) > 0)) delete FBA.qtd[e.sku]; // estava em 0 pelo "Zerar todos": volta a quantidade sugerida
     FBA.sel[e.sku] = true;
   });
-  if (fbaMarcados().length) { FBA.filtro = "marcados"; $("fba-busca").value = ""; }
+  if (fbaMarcados().length) { FBA.topo = { ...FBA.sel }; FBA.filtro = "todos"; $("fba-busca").value = ""; }
   fbaMudou();
 });
-$("fba-zerar").addEventListener("click", () => { if (!FBA.dados) return; FBA.sel = {}; FBA.zer = {}; if (FBA.filtro === "marcados") FBA.filtro = "atencao"; FBA.dados.itens.forEach((e) => { FBA.qtd[e.sku] = 0; }); fbaMudou(); });
-$("fba-limpar").addEventListener("click", () => { if (!FBA.dados) return; FBA.sel = {}; FBA.qtd = {}; FBA.zer = {}; if (FBA.filtro === "marcados") FBA.filtro = "atencao"; fbaMudou(); });
+$("fba-zerar").addEventListener("click", () => { if (!FBA.dados) return; FBA.sel = {}; FBA.zer = {}; FBA.topo = null; if (FBA.filtro === "marcados") FBA.filtro = "atencao"; FBA.dados.itens.forEach((e) => { FBA.qtd[e.sku] = 0; }); fbaMudou(); });
+$("fba-limpar").addEventListener("click", () => { if (!FBA.dados) return; FBA.sel = {}; FBA.qtd = {}; FBA.zer = {}; FBA.topo = null; if (FBA.filtro === "marcados") FBA.filtro = "atencao"; fbaMudou(); });
+// Atualiza só a linha: refazer a tabela tiraria o cursor do campo e mudaria os produtos de lugar.
+function fbaAtualizar(tr, e) {
+  const q = fbaQtd(e), on = !!FBA.sel[e.sku], c = tr.querySelector("[data-qtd]");
+  if (document.activeElement !== c) c.value = q;
+  tr.querySelector("[data-sel]").checked = on; tr.classList.toggle("fba-sel", on);
+  tr.querySelector("[data-info]").innerHTML = fbaInfo(e);
+  tr.querySelector("[data-dura]").innerHTML = fbaDura(e); tr.querySelector("[data-zerar]").disabled = !(q > 0);
+  fbaSalvar(); fbaResumo();
+}
+const fbaDaLinha = (tr) => FBA.dados.itens.find((x) => x.sku === tr?.dataset.sku);
 $("t-fba").addEventListener("change", (ev) => {
-  const sku = ev.target.closest("tr")?.dataset.sku; if (!sku) return;
-  if (ev.target.matches("[data-sel]")) { if (ev.target.checked) FBA.sel[sku] = true; else delete FBA.sel[sku]; fbaSalvar(); ev.target.closest("tr").classList.toggle("fba-sel", ev.target.checked); fbaResumo(); }
+  if (!ev.target.matches("[data-sel]")) return;
+  const tr = ev.target.closest("tr"), e = fbaDaLinha(tr); if (!e) return;
+  if (ev.target.checked) { FBA.sel[e.sku] = true; if (!(fbaQtd(e) > 0)) { delete FBA.qtd[e.sku]; delete FBA.zer[e.sku]; } } // estava zerado: volta a sugestão
+  else delete FBA.sel[e.sku];
+  fbaAtualizar(tr, e);
 });
-// Digitar a quantidade marca o produto; a tabela não é refeita para o cursor não sair do campo.
+// Digitar a quantidade marca o produto.
 $("t-fba").addEventListener("input", (ev) => {
   if (!ev.target.matches("[data-qtd]")) return;
-  const tr = ev.target.closest("tr"), sku = tr.dataset.sku, e = FBA.dados.itens.find((x) => x.sku === sku);
-  FBA.qtd[sku] = Math.max(0, Math.round(Number(ev.target.value) || 0));
-  if (FBA.qtd[sku] > 0) { FBA.sel[sku] = true; delete FBA.zer[sku]; } else FBA.zer[sku] = true;
-  tr.querySelector("[data-sel]").checked = !!FBA.sel[sku]; tr.classList.toggle("fba-sel", !!FBA.sel[sku]);
-  tr.querySelector("[data-info]").innerHTML = `<small>sugerido ${int(fbaSugestao(e))} · <a href="#" class="mini-link" data-voltar>voltar</a></small>${fbaAvisoDep(e)}`;
-  tr.querySelector("[data-dura]").innerHTML = fbaDura(e); tr.querySelector("[data-zerar]").disabled = !(FBA.qtd[sku] > 0);
-  fbaSalvar(); fbaResumo();
+  const tr = ev.target.closest("tr"), e = fbaDaLinha(tr); if (!e) return;
+  FBA.qtd[e.sku] = Math.max(0, Math.round(Number(ev.target.value) || 0));
+  if (FBA.qtd[e.sku] > 0) { FBA.sel[e.sku] = true; delete FBA.zer[e.sku]; } else FBA.zer[e.sku] = true;
+  fbaAtualizar(tr, e);
 });
 $("t-fba").addEventListener("click", (ev) => {
   const o = ev.target.closest("[data-ord]");
   if (o) { const k = o.dataset.ord, d = FBA.ordem?.k === k ? FBA.ordem.d : 0; FBA.ordem = d < 0 ? { k, d: 1 } : d > 0 ? null : { k, d: -1 }; renderFba(); return; }
   const z = ev.target.closest("[data-zerar]");
-  if (z) { // a linha fica no lugar: refazer a tabela ordenada mudaria o produto debaixo do mouse
-    const tr = z.closest("tr"), q = tr.querySelector("[data-qtd]"); delete FBA.sel[tr.dataset.sku]; q.value = 0; q.dispatchEvent(new Event("input", { bubbles: true })); return;
-  }
+  if (z) { const tr = z.closest("tr"), e = fbaDaLinha(tr); FBA.qtd[e.sku] = 0; FBA.zer[e.sku] = true; delete FBA.sel[e.sku]; fbaAtualizar(tr, e); return; }
   const ver = ev.target.closest("[data-ver]");
   if (ver) { ev.preventDefault(); fbaVer(ver.closest("tr").dataset.sku); return; }
   const t = ev.target.closest("[data-tirar]");
   if (t) { ev.preventDefault(); sb.rpc("full_envio_limpar", { p_inventory_id: t.dataset.tirar }).then(({ error }) => { if (error) aviso("Não foi possível limpar: " + error.message); else fbaCarregar(true); }); return; }
   const a = ev.target.closest("[data-usar],[data-voltar]"); if (!a) return;
-  ev.preventDefault(); const sku = a.closest("tr").dataset.sku;
-  if (a.dataset.usar != null) FBA.qtd[sku] = Number(a.dataset.usar); else delete FBA.qtd[sku];
-  delete FBA.zer[sku];
-  fbaMudou();
+  ev.preventDefault(); const tr = a.closest("tr"), e = fbaDaLinha(tr);
+  if (a.dataset.usar != null) FBA.qtd[e.sku] = Number(a.dataset.usar); else delete FBA.qtd[e.sku];
+  delete FBA.zer[e.sku]; if (a.dataset.voltar != null && fbaQtd(e) > 0) FBA.sel[e.sku] = true; // "voltar" devolve o produto ao envio
+  fbaAtualizar(tr, e);
 });
 $("fba-csv").addEventListener("click", () => {
   if (!FBA.dados) return;
@@ -1780,7 +1792,7 @@ $("fba-anotar").addEventListener("click", async () => {
   const { error } = await sb.rpc("full_envio_anotar", { p_itens: itens });
   bt.textContent = rot; bt.disabled = false;
   if (error) return aviso("Não foi possível anotar o envio: " + error.message);
-  aviso(""); E.sel = {}; E.qtd = {}; E.zer = {}; if (E === FBA) { E.filtro = "caminho"; fbaSalvar(); fbaCarregar(true); } else E.lido = 0;
+  aviso(""); E.sel = {}; E.qtd = {}; E.zer = {}; E.topo = null; if (E === FBA) { E.filtro = "caminho"; fbaSalvar(); fbaCarregar(true); } else E.lido = 0;
 });
 
 function renderCnDev() {
