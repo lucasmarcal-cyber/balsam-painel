@@ -845,6 +845,16 @@ const GER = { dados: null, aba: "campanhas", espera: null };
 const GER_ABAS = { campanhas: "Campanhas e orçamento", lances: "Lances", negativas: "Negativas", historico: "Histórico" };
 const GER_ST = { proposta: ["aguardando você", "a"], aprovada: ["na fila", "a"], aplicando: ["aplicando", "a"], aplicada: ["aplicada", "v"], recusada: ["recusada", "n"], erro: ["não aplicada", "r"] };
 const roasF = (v) => (v == null ? "—" : Number(v).toFixed(1).replace(".", ","));
+const gerHora = (t) => new Date(t).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+// gasto do dia ÷ orçamento, com a hora em que acabou (quando acabou)
+function gerUso(x) {
+  const u = GER.dados.uso?.[x.id];
+  if (!u?.lido_em) return '<span class="pend">sem leitura</span>';
+  const p = Number(u.pct), cls = p >= 99 ? "r" : p >= 80 ? "a" : "v";
+  return `<b>${brl(u.gasto)}</b> <span class="vs">${Math.round(p)}%</span><span class="ger-barra ${cls}"><i style="width:${Math.min(100, p)}%"></i></span>`
+    + `<small>${u.acabou_em ? `<span class="desce">acabou às ${gerHora(u.acabou_em)}</span>` : `lido às ${gerHora(u.lido_em)}`}</small>`
+    + `<small>ontem ${u.ontem != null ? brl(u.ontem) : "—"}${u.cheios ? ` · <span class="alerta">bateu no limite em ${int(u.cheios)} de 14 dias</span>` : ""}</small>`;
+}
 const gerAtivo = (x) => x.estado === "ENABLED";
 const gerItens = (...tipos) => (GER.dados?.itens || []).filter((x) => tipos.includes(x.tipo));
 const gerAndando = () => (GER.dados?.mudancas || []).some((m) => m.status === "aprovada" || m.status === "aplicando");
@@ -886,15 +896,16 @@ function renderGer() {
   let html = "";
   if (GER.aba === "campanhas") {
     const C = gerItens("campanha"), tot = C.filter(gerAtivo).reduce((s, x) => s + Number(x.valor || 0), 0);
-    html = `<tr><th>Campanha</th><th>Tipo</th><th>Situação</th><th class="num">Orçamento por dia</th><th class="num">ROAS objetivo</th><th class="num">ROAS real<br><small>no período</small></th><th class="num">Mínimo sem<br>prejuízo</th><th></th></tr>` + C.map((x) => {
+    html = `<tr><th>Campanha</th><th>Tipo</th><th>Situação</th><th class="num">Orçamento por dia</th><th class="num">Gasto até agora<br><small>desde as ${esc(d.orcamento_zera || "5h")}</small></th><th class="num">ROAS objetivo</th><th class="num">ROAS real<br><small>no período</small></th><th class="num">Mínimo sem<br>prejuízo</th><th></th></tr>` + C.map((x) => {
       const k = d.campanhas?.[x.id] || {}, alvo = x.dados?.roas_alvo, real = Number(k.gasto) ? k.vendas / k.gasto : null, min = k.mc > 0 ? 1 / k.mc : null, prot = d.limites.protegidas?.includes(x.id);
       const caiu = gerAtivo(x) && k.cliques_dia_ant >= 5 && k.cliques_dia_3d < k.cliques_dia_ant * 0.4;
       return `<tr><td><b>${esc(x.nome)}</b>${prot ? ' <span class="selo n">protegida</span>' : ""}${caiu ? `<small class="desce">entrega caiu: ${roasF(k.cliques_dia_ant)} → ${roasF(k.cliques_dia_3d)} cliques por dia</small>` : ""}<small>${int(gerItens("anuncio").filter((a) => a.campanha_id === x.id && gerAtivo(a)).length)} anúncio(s) ativo(s)</small></td>
-        <td>${x.dados?.segmentacao === "AUTO" ? "Automática" : "Manual"}</td><td>${est(x)}</td><td class="num"><b>${brl(x.valor)}</b></td>
+        <td>${x.dados?.segmentacao === "AUTO" ? "Automática" : "Manual"}</td><td>${est(x)}</td><td class="num"><b>${brl(x.valor)}</b></td><td class="num">${gerUso(x)}</td>
         <td class="num">${alvo ? `<b class="${min && alvo < min ? "alerta" : ""}">${roasF(alvo)}</b>${x.dados.regra_estado === "DISABLED" ? '<small class="desce">desligado pela Amazon</small>' : ""}` : '<span class="pend">sem objetivo</span>'}</td>
         <td class="num">${real != null ? `<span class="${min ? (real < min ? "desce" : "sobe") : ""}">${roasF(real)}</span><small>${int(k.pedidos)} pedidos</small>` : "—"}</td><td class="num">${min ? roasF(min) : "—"}</td>
         <td class="num">${adm ? bt(x, "roas", "ROAS") + " " + bt(x, "orcamento", "Orçamento") + " " + liga(x) : ""}</td></tr>`; }).join("")
-      + `<tr class="total"><td colspan="3"><b>Total das ativas</b><small>teto da trava: ${brl(d.limites.orcamento_total_dia)} por dia</small></td><td class="num"><b>${brl(tot)}</b></td><td colspan="4"></td></tr>`;
+      + `<tr class="total"><td colspan="3"><b>Total das ativas</b><small>teto da trava: ${brl(d.limites.orcamento_total_dia)} por dia</small></td><td class="num"><b>${brl(tot)}</b></td>
+        <td class="num"><b>${brl(C.reduce((s, x) => s + Number(d.uso?.[x.id]?.gasto || 0), 0))}</b><small>todas</small></td><td colspan="4"></td></tr>`;
   } else if (GER.aba === "lances") {
     const L = [...gerItens("grupo"), ...gerItens("palavra", "segmento")].filter((x) => x.campanha_estado === "ENABLED");
     html = `<tr><th>Onde o lance vale</th><th>Situação</th><th class="num">Lance</th><th class="num">Investimento</th><th class="num">Vendas ads</th><th class="num">ACoS</th><th class="num">Cliques</th><th></th></tr>` + L.map((x) => {
