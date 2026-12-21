@@ -18,6 +18,24 @@ const VEIO_RECUPERAR = /type=recovery/.test(location.hash);
 })();
 const ERRO_LINK = /error_code=otp_expired|error=access_denied/.test(location.hash);
 const sb = window.supabase.createClient(window.BALSAM.SUPABASE_URL, window.BALSAM.SUPABASE_KEY);
+// O banco é pequeno: no máximo 2 consultas por vez (as outras esperam) e nova tentativa se uma passar do tempo.
+// Repetir é seguro: quando estoura o tempo, o banco desfaz tudo o que a consulta fez.
+(() => {
+  const chamar = sb.rpc.bind(sb), fila = []; let ativas = 0;
+  const liberar = () => { ativas--; fila.shift()?.(); };
+  const vez = () => new Promise((ok) => { const ir = () => { ativas++; ok(); }; ativas < 2 ? ir() : fila.push(ir); });
+  sb.rpcDireto = chamar; // para quem precisa de .range() (CSV em páginas)
+  sb.rpc = async (...a) => {
+    for (let t = 1; ; t++) {
+      await vez();
+      let r;
+      try { r = await chamar(...a); } finally { liberar(); }
+      if (r.error?.code !== "57014") return r;
+      if (t >= 3) return { ...r, error: { ...r.error, message: "o banco está ocupado agora. Espere um minuto e recarregue a página." } };
+      await new Promise((ok) => setTimeout(ok, 1500 * t));
+    }
+  };
+})();
 const $ = (id) => document.getElementById(id);
 const CORES = ["#22e3f5", "#9b7bff", "#3ef0a1", "#ffc155", "#ff5c8a", "#5b8cff", "#f472b6", "#a3e635"];
 const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -2310,7 +2328,7 @@ $("vc-csv").addEventListener("click", async () => {
   if (!VC) return;
   const { de, ate } = vcDatas(), rows = [];
   for (let i = 0; ; i += 1000) {
-    const { data, error } = await sb.rpc("valor_cheio_pedidos", { p_de: de, p_ate: ate, p_canal: VC_CANAL || null }).range(i, i + 999);
+    const { data, error } = await sb.rpcDireto("valor_cheio_pedidos", { p_de: de, p_ate: ate, p_canal: VC_CANAL || null }).range(i, i + 999);
     if (error) return alert("Erro: " + error.message);
     rows.push(...data); if (data.length < 1000) break;
   }
